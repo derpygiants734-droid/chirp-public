@@ -1,0 +1,25 @@
+# Building Chirp 0.1.0 Beta
+
+The build produces a per-user Windows x64 installer with the client, hosting service, generated icon, six original synthesized sounds and third-party notices. No membership or host configuration is required to build it.
+
+## Toolchain
+
+Use a Linux build environment with Bash, GNU make, tar, curl, coreutils, Python 3, Pillow, NSIS and the MinGW-w64 x86_64 POSIX C and C++ compilers. The build uses C++17, size optimization, static linking, section garbage collection and solid LZMA compression.
+
+Run from the source root.
+
+```sh
+bash dependencies.sh
+bash build.sh
+(cd Builds && sha256sum -c SHA256SUMS)
+```
+
+The first script downloads libsodium 1.0.21, miniaudio 0.11.23 and stb_vorbis. It verifies SHA-256 hashes before building. If upstream changes the stb file, the checksum check stops the build. Review changes before updating hashes. The second script generates the artwork and audio, compiles the executable, then runs NSIS. Build timestamps can change the binary hashes.
+
+Third-party notices are in Application/LICENSES.txt and the installed application directory. The application has no publisher signing certificate or configured update source. Updates require a manually obtained installer.
+
+## Testing
+
+Use disposable Windows profiles on a private test network. Never reuse a real invite, profile or media folder. Start with a clean installation and check that both entry fields are empty. Host a test folder in one profile and paste the invite into the other. Verify that adding or removing a supported sound in the shared folder updates the sound list and that a named GIF folder appears in the library. Test direct pings, reboot both clients, rotate the invite, toggle uploads, remove a member and uninstall. Disconnecting a member cannot erase copies already downloaded.
+
+Tests/drive.cpp is a UI automation helper for isolated Windows test sessions. Compile it with the same C++ compiler using -static. Tests/media.cpp is a separate console integration helper. Use the application link command in build.sh from Application, replacing main.cpp and board.res with ../Tests/media.cpp and omitting -municode and -mwindows. Give it a separate output filename. It takes a temporary invite file, a mode (expired, locked or write) and a fixture directory containing 12-second tone.wav, tone.mp3, tone.ogg and a small demo.gif. The write test publishes generated fixtures to the test Circle. Keep all test artifacts outside the public package.
