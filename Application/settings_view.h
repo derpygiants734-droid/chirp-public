@@ -6,6 +6,7 @@ void applyLook(int i) {
   applyTheme();
   applyFonts();
   closeCards();
+  applyAppIcon();
 }
 void settingsView() {
   const vector<W> sections = {L"Profile", L"Appearance", L"Notifications", L"Sync & Privacy"};
@@ -158,8 +159,8 @@ void newsView() {
        L"Sending plays the sound for you too. Pick Online, Away, Busy or Invisible under your name."},
       {L"Notifications can be turned off",
        L"Alert style → Off turns on Do not disturb for this PC: no pings, sounds or popups."},
-      {L"Five terminal themes",
-       L"Master Prompter, Root, Cipher, Daemon and Kernel. The old colors are now Tints. Settings → Appearance."}};
+      {L"Every theme has its own feel",
+       L"Root, Cipher, Daemon and Kernel get their own font, shapes and texture. Chirp\x2019s icon follows your theme."}};
   for (int i = 0; i < 5; i++) {
     int y = 160 + i * 80;
     box(274, y, 765, 70, panel, 12);

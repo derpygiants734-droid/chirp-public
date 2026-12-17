@@ -15,11 +15,11 @@ AI originally built Chirp for me and my friends. We wanted to turn our inside jo
 - **Hear what you send.** Sending a ping plays the sound for you too.
 - **Set your status.** Choose Online, Away, Busy or Invisible from the button beside your name. Invisible shows you as offline to your Circle.
 - **See who shared each sound.** List view and each sound’s ··· menu show who shared it, and search finds sounds by sharer. New sounds carry a NEW badge until you play them. The member who shared a sound can rename it.
-- **Make it yours.** Five terminal themes, **Master Prompter**, **Root**, **Cipher**, **Daemon** and **Kernel**, each with its own colors and icon, in light or dark. Add an optional tint (Lagoon, Midnight, Forest, Ember, Orchid or Glacier), pick an accent color and choose a notification style. Everything is drawn by the app itself with no extra downloads.
+- **Make it yours.** Five terminal themes, **Master Prompter**, **Root**, **Cipher**, **Daemon** and **Kernel**, each with its own feel (font, shapes, buttons, title style and background texture), colors and icon, in light or dark. Chirp's window, tray and shortcut icons follow your theme. Add an optional tint (Lagoon, Midnight, Forest, Ember, Orchid or Glacier), pick an accent color and choose a notification style. Everything is drawn by the app itself with no extra downloads.
 
 ## Get started
 
-Everyone uses the same Windows x64 installer, **Chirp-Setup-v0.2.2.exe**. This beta still displays **Chirp Circle** in the installer and window title.
+Everyone uses the same Windows x64 installer, **Chirp-Setup-v0.2.3.exe**. This beta still displays **Chirp Circle** in the installer and window title.
 
 **Chirp Circle** is the hosting service built into Chirp. One friend hosts the shared library and everyone else joins with an invite. There’s no separate server to install.
 
@@ -47,4 +47,4 @@ Anyone with a current invite can join. Use this beta with trusted friends. The a
 
 ## Beta status
 
-Version 0.2.2 adds the five terminal themes. Like 0.2.1, it was tested with isolated Wine profiles on one Linux computer (0.2.0 was also tested on a Windows 11 virtual machine). Separate internet connections still need testing. Members on 0.1.0, 0.2.0 and 0.2.1 can stay in a 0.2.2 Circle. 0.1.0 members don't see statuses, uploader names or sound pictures, and an Invisible member looks online to them. A 0.2.1 or newer member in a 0.1.0 Circle shares sounds without pictures. **Settings → Sync & Privacy → Check for updates** looks for the newest release on this GitHub repository, checks the installer against the release's SHA256SUMS and asks before installing. See [BUILD.md](BUILD.md) for build and test details.
+Version 0.2.3 gives every theme its own feel and a matching app icon. Like 0.2.1, it was tested with isolated Wine profiles on one Linux computer (0.2.0 was also tested on a Windows 11 virtual machine). Separate internet connections still need testing. Members on 0.1.0 through 0.2.2 can stay in a 0.2.3 Circle. 0.1.0 members don't see statuses, uploader names or sound pictures, and an Invisible member looks online to them. A 0.2.1 or newer member in a 0.1.0 Circle shares sounds without pictures. **Settings → Sync & Privacy → Check for updates** looks for the newest release on this GitHub repository, checks the installer against the release's SHA256SUMS and asks before installing. See [BUILD.md](BUILD.md) for build and test details.

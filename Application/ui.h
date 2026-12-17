@@ -10,10 +10,35 @@ const vector<W> tintNames = {L"None", L"Lagoon", L"Midnight", L"Forest", L"Ember
 bool prompter() {
   return true;
 }
+// Each theme has a feel of its own, not just its colors.
+// shape: 0 square, 1 cut chip corners, 2 pill, 3 notched corners.
+// texture: 1 scanlines, 2 warning stripes, 3 dot matrix, 4 dot grid, 5 heavy CRT scanlines.
+// titleCase: 0 as written, 1 lowercase, 2 uppercase. Keep this table at file scope (GCC 13 MinGW -Os).
+struct Feel {
+  const wchar_t *face;
+  int shape, texture, titleCase;
+  const wchar_t *prefix, *tag;
+};
+const Feel feels[5] = {
+    {L"Consolas", 0, 1, 0, L"> ", L""},                     // Master Prompter: phosphor terminal
+    {L"Lucida Console", 0, 2, 0, L"# ", L"ROOT ACCESS"},    // Root: superuser shell on alert
+    {L"Courier New", 1, 3, 0, L"\x00bb ", L"ENCRYPTED"},    // Cipher: typewriter code on a dot matrix
+    {L"Consolas", 2, 4, 1, L"~ ", L"RUNNING"},              // Daemon: soft background service
+    {L"Lucida Console", 3, 5, 2, L"$ ", L"KERNEL MODE"}};   // Kernel: heavy amber CRT hardware
+const Feel &feel() {
+  return feels[themeIndex < 0 || themeIndex > 4 ? 0 : themeIndex];
+}
+W themedTitle(W s) {
+  if (feel().titleCase)
+    for (auto &c : s)
+      c = feel().titleCase == 1 ? towlower(c) : towupper(c);
+  return feel().prefix + s;
+}
 const wchar_t *uiFace() {
-  return L"Consolas";
+  return feel().face;
 }
 void applyFonts();
+void applyAppIcon();
 // Keep these tables at file scope with plain index clamping: GCC 13 MinGW misread
 // function-local static tables at -Os.
 // Slots: 0 background, 1 sidebar, 2 panel, 3 accent, 4 text, 5 dim text, 6 second highlight.
@@ -80,9 +105,31 @@ Color color(COLORREF c, int a = 255) {
 void box(int x, int y, int w, int h, COLORREF c, int r = 9) {
   Graphics g(dc);
   g.SetSmoothingMode(SmoothingModeAntiAlias);
-  if (prompter())
-    r = min(r, 2);
   SolidBrush b(color(c));
+  if (r > 0) {
+    int s = feel().shape;
+    if (s == 1 || s == 3) {
+      // Cipher cuts each corner like a chip; Kernel notches it like a circuit board.
+      int k = min({s == 1 ? max(4, min(r, 10)) : 3, w / 4, h / 4});
+      if (k >= 2 && s == 1) {
+        Point q[8] = {{x + k, y}, {x + w - k, y}, {x + w, y + k}, {x + w, y + h - k},
+                      {x + w - k, y + h}, {x + k, y + h}, {x, y + h - k}, {x, y + k}};
+        g.FillPolygon(&b, q, 8);
+        return;
+      }
+      if (k >= 2) {
+        Point q[12] = {{x + k, y}, {x + w - k, y}, {x + w - k, y + k}, {x + w, y + k},
+                       {x + w, y + h - k}, {x + w - k, y + h - k}, {x + w - k, y + h}, {x + k, y + h},
+                       {x + k, y + h - k}, {x, y + h - k}, {x, y + k}, {x + k, y + k}};
+        g.FillPolygon(&b, q, 12);
+        return;
+      }
+      r = 0;
+    } else if (s == 2)
+      r = h <= 60 ? h / 2 : min(r, 14); // Daemon: pills and soft panels
+    else
+      r = themeIndex == 1 ? 0 : min(r, 2); // Root: hard square; Master Prompter: barely rounded
+  }
   GraphicsPath p;
   int d = min({2 * r, w, h});
   if (d < 2) {
@@ -112,10 +159,14 @@ void btn(int x, int y, int w, W s, Action f, bool active = false) {
   bool hover = PtInRect(&r, cursor);
   if (prompter()) {
     // Outlined console keys; active keys are solid phosphor.
-    box(x, y, w, 38, active ? (hover ? mint : accent) : hover ? accent : mix(panel, ink, 3));
-    if (!active)
-      box(x + 1, y + 1, w - 2, 36, hover ? mix(panel, accent, 1) : panel);
-    label(x + 3, y + 10, w - 6, s, 15, active ? bg : hover ? accent : ink, true, true);
+    // Root: thick alert-red frames that fill solid on hover. Cipher: [ bracketed ] commands. Daemon: 2px pill rims.
+    bool root = themeIndex == 1, solid = active || (root && hover);
+    int edge = root || themeIndex == 3 ? 2 : 1;
+    box(x, y, w, 38, active ? (hover ? mint : accent) : hover ? accent : root ? mix(panel, accent, 6) : mix(panel, ink, 3));
+    if (!solid)
+      box(x + edge, y + edge, w - 2 * edge, 38 - 2 * edge, hover ? mix(panel, accent, 1) : panel);
+    label(x + 3, y + 10, w - 6, themeIndex == 2 ? L"[ " + s + L" ]" : s, 15, solid ? bg : hover ? accent : ink, true,
+          true);
     hits.push_back({r, f});
     return;
   }
@@ -156,8 +207,9 @@ void art(int x, int y, int w, int h, int i) {
         .08 + (.28 + .64 * ripple) * (.65 + .35 * cos(phase * (1.7 + i * .14) + i)) * pow(sin(t * 3.14159), .52);
     float length = float(value * h * .84);
     Pen pen(color(hue, 150 + int(105 * ripple)), 3.1f);
-    pen.SetStartCap(prompter() ? LineCapFlat : LineCapRound);
-    pen.SetEndCap(prompter() ? LineCapFlat : LineCapRound);
+    bool flat = feel().shape != 2;
+    pen.SetStartCap(flat ? LineCapFlat : LineCapRound);
+    pen.SetEndCap(flat ? LineCapFlat : LineCapRound);
     float px = float(x + 5 + t * (w - 10));
     g.DrawLine(&pen, px, float(y + h * .5 - length * .5), px, float(y + h * .5 + length * .5));
   }
@@ -298,6 +350,54 @@ void scanlines() {
     FillRect(dc, &r, brush);
   }
   DeleteObject(brush);
+}
+// The theme's backdrop texture, drawn over the background only (panels cover it).
+void texture() {
+  int t = feel().texture;
+  if (t == 1) {
+    scanlines();
+    return;
+  }
+  auto tone = [](int k) {
+    return RGB(GetRValue(bg) + (GetRValue(ink) - GetRValue(bg)) * k / 100,
+               GetGValue(bg) + (GetGValue(ink) - GetGValue(bg)) * k / 100,
+               GetBValue(bg) + (GetBValue(ink) - GetBValue(bg)) * k / 100);
+  };
+  RECT all{0, 0, 1080, 686};
+  if (t == 5) {
+    // Kernel: dense, strong CRT rows.
+    auto b = CreateSolidBrush(tone(9));
+    for (int y = 0; y < 686; y += 3) {
+      RECT r{0, y, 1080, y + 1};
+      FillRect(dc, &r, b);
+    }
+    DeleteObject(b);
+    return;
+  }
+  int n = t == 2 ? 18 : t == 3 ? 6 : 12;
+  HDC mem = CreateCompatibleDC(dc);
+  HBITMAP tile = CreateCompatibleBitmap(dc, n, n);
+  auto old = SelectObject(mem, tile);
+  auto fill = CreateSolidBrush(bg);
+  RECT r{0, 0, n, n};
+  FillRect(mem, &r, fill);
+  DeleteObject(fill);
+  if (t == 2) // Root: diagonal warning stripes
+    for (int i = 0; i < n; i++) {
+      SetPixel(mem, i, n - 1 - i, tone(7));
+      SetPixel(mem, (i + 1) % n, n - 1 - i, tone(7));
+    }
+  else if (t == 3) // Cipher: dot matrix
+    SetPixel(mem, 0, 0, tone(11));
+  else // Daemon: dot grid
+    for (int k = 0; k < 4; k++)
+      SetPixel(mem, k % 2, k / 2, tone(9));
+  SelectObject(mem, old);
+  DeleteDC(mem);
+  auto pattern = CreatePatternBrush(tile);
+  FillRect(dc, &all, pattern);
+  DeleteObject(pattern);
+  DeleteObject(tile);
 }
 // A small padlock, drawn in code.
 void lockIcon(int x, int y, COLORREF c) {
@@ -673,8 +773,9 @@ void libraryView() {
 void draw() {
   hits.clear();
   box(-20, -20, 1080 + 40, 686 + 40, bg);
-  if (prompter())
-    scanlines();
+  texture();
+  if (themeIndex == 1)
+    box(0, 0, 1080, 3, accent, 0); // Root: a red alert bar along the top
   if (floating) {
     floatView();
     return;
@@ -690,6 +791,8 @@ void draw() {
   box(-16, -15, 251, 686 + 32, side);
   logo(24, 26);
   label(71, 24, 158, L"Chirp", 30, ink);
+  if (*feel().tag)
+    label(73, 63, 150, feel().tag, 10, accent, true); // the theme's status tag
   const vector<W> titles = {L"Sound library", L"My Circle",    L"Settings",
                             L"Rename sound",  L"Join",         L"Sound packs",
                             L"Ping history",  L"What’s new",   L"Favorites   /   Sound combos",
@@ -735,7 +838,7 @@ void draw() {
   else
     btn(29, 609, 175, L"My Circle", [] { navigate(1); });
   label(272, 30, page == 0 ? 227 : 595,
-        W(prompter() ? L"> " : L"") + (page == 0 && activePack >= 0 ? packs[activePack].title : titles[page]),
+        themedTitle(page == 0 && activePack >= 0 ? packs[activePack].title : titles[page]),
         page == 0 ? 29 : 31);
   if (page != 3 && page != 9)
     btn(910, 36, 130, L"Mini Chirp  ↗", toggleFloat);
