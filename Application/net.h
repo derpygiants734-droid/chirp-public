@@ -56,7 +56,7 @@ void noteAddress(S pub, sockaddr_in from) {
 Response serve(S peer, S token, S route, const S &data, S ip) {
   bool owner = peer == publicHex;
   bool sync = route.rfind("sync/", 0) == 0, allow;
-  S listing = "I ready\n";
+  S listing = "I ready\nC " + to_string((long long)time(nullptr)) + "\n";
   {
     lock_guard<mutex> lock(memberLock);
     if (!owner) {
@@ -98,7 +98,12 @@ Response serve(S peer, S token, S route, const S &data, S ip) {
     }
   }
   if (!sync) {
-    auto result = mediaRoute(route, data, allow);
+    S by;
+    {
+      lock_guard<mutex> lock(memberLock);
+      by = owner ? narrow(get(L"name")) : members.count(peer) ? members[peer].name : "";
+    }
+    auto result = mediaRoute(route, data, allow, by);
     if (result.error.empty() && (route == "importgif" || route.rfind("upload/", 0) == 0))
       scanLibrary();
     return result;

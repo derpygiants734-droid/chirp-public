@@ -11,7 +11,7 @@ int main(int argc, char **argv) {
   string mode = argv[1];
   HWND h = nullptr;
   for (int i = 0; !h && i < 160; i++) {
-    h = FindWindowA("Chirp Circle", "Chirp Circle   /   0.1.0 Beta");
+    h = FindWindowA("Chirp Circle", "Chirp Circle   /   0.2.0 Beta");
     Sleep(100);
   }
   if (!h)

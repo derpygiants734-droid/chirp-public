@@ -33,6 +33,7 @@ S revision, mycode, status = "Offline  /  Local preview", server, key, username;
 struct Item {
   S code, label;
   char state;
+  S by; // display name of the member who shared this sound, when the host knows it
 };
 vector<Item> starter = {{"pop", "Bubble", 'S'},      {"bell", "Chime", 'S'},  {"laser", "Zap", 'S'},
                         {"arcade", "Level up", 'S'}, {"orbit", "Orbit", 'S'}, {"drop", "Drop", 'S'}},
@@ -138,6 +139,7 @@ struct Update {
   vector<Item> sounds = starter, friends;
   S versionID, error, preview, route;
   bool connected = false;
+  long long clock = 0;
 };
 queue<pair<S, S>> jobs;
 void syncboard() {
@@ -177,6 +179,9 @@ void syncboard() {
         a->connected = true;
       } else if (i.state == 'V')
         a->versionID = i.code;
+      else if (i.state == 'C' && i.code.size() <= 12 &&
+               i.code.find_first_not_of("0123456789") == S::npos)
+        a->clock = atoll(i.code.c_str());
       else if (i.state == 'S') {
         if (i.code.size() != 64 || i.code.find_first_not_of("abcdef0123456789") != S::npos)
           continue;
@@ -193,7 +198,10 @@ void syncboard() {
           }
         }
         a->sounds.push_back(i);
-      } else if (i.state == 'D')
+      } else if (i.state == 'B' && !a->sounds.empty() && a->sounds.back().code == i.code &&
+                 !i.label.empty() && i.label.size() <= 24 && safe(wide(i.label)) == i.label)
+        a->sounds.back().by = i.label;
+      else if (i.state == 'D')
         a->friends.push_back(i);
     }
     PostMessageW(app, WM_APP + 1, 0, (LPARAM)a);
@@ -383,7 +391,16 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       for (auto &[c, p] : peers)
         if (p.addr.sin_port && GetTickCount64() - p.discovered < 40000)
           direct(p, "HELLO");
+      // Redraw when someone comes online, goes offline or changes status.
+      static S shown;
       refresh();
+      S now;
+      for (auto &p : people)
+        now += p.code + p.state + peers[p.code].presence + p.label + "\n";
+      if (now != shown) {
+        shown = now;
+        InvalidateRect(app, nullptr, FALSE);
+      }
       if (ticks++ % 2 == 0)
         syncboard();
     }
@@ -393,6 +410,11 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     unique_ptr<Update> a((Update *)l);
     busy = false;
     ready = a->connected;
+    if (!hostMode && a->clock > 1700000000) {
+      long long offset = a->clock - (long long)time(nullptr);
+      if (llabs(offset - clockOffset) > 2)
+        clockOffset = offset;
+    }
     if (!ready) {
       peers.clear();
       refresh();
@@ -469,11 +491,24 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   }
   return DefWindowProcW(h, m, w, l);
 }
+void applyFonts() {
+  static HFONT font = nullptr;
+  auto next = CreateFontW(prompter() ? -17 : -18, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                          CLEARTYPE_QUALITY, 0, uiFace());
+  if (searchBox)
+    SendMessageW(searchBox, WM_SETFONT, (WPARAM)next, TRUE);
+  for (auto f : fields)
+    if (f)
+      SendMessageW(f, WM_SETFONT, (WPARAM)next, TRUE);
+  if (font)
+    DeleteObject(font);
+  font = next;
+}
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   if (W(args) != L"--smoke") {
     auto guard = CreateMutexW(nullptr, FALSE, L"Local\\ChirpCircleV1");
     if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
-      auto h = FindWindowW(L"Chirp Circle", L"Chirp Circle   /   0.1.0 Beta");
+      auto h = FindWindowW(L"Chirp Circle", L"Chirp Circle   /   0.2.0 Beta");
       if (h)
         PostMessage(h, WM_APP + 2, 0, WM_LBUTTONUP);
       return 0;
@@ -500,6 +535,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
     CopyFileW((filesystem::path(b).parent_path() / (wide(t.code) + L".wav")).c_str(),
               path(t.code).c_str(), FALSE);
   loadPreferences();
+  loadCredits();
   applyTheme();
   initPeer();
   useNative = get(L"systemAlerts") == L"1";
@@ -520,7 +556,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   RECT r{0, 0, 1080, 686};
   AdjustWindowRect(&r, style, FALSE);
   app =
-      CreateWindowW(wc.lpszClassName, L"Chirp Circle   /   0.1.0 Beta", style, CW_USEDEFAULT,
+      CreateWindowW(wc.lpszClassName, L"Chirp Circle   /   0.2.0 Beta", style, CW_USEDEFAULT,
                     CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
   RECT gr{0, 0, 728, 622};
   DWORD gs = WS_CAPTION | WS_SYSMENU;
@@ -559,13 +595,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   MoveWindow(fields[4], 418, 538, 300, 35, TRUE);
   MoveWindow(fields[5], 275, 239, 288, 35, TRUE);
   MoveWindow(fields[6], 647, 239, 288, 35, TRUE);
-  auto font =
-      CreateFontW(-18, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-  SendMessageW(searchBox, WM_SETFONT, (WPARAM)font, TRUE);
-  for (auto f : fields) {
-    SendMessageW(f, WM_SETFONT, (WPARAM)font, TRUE);
+  applyFonts();
+  for (auto f : fields)
     SendMessageW(f, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(9, 9));
-  }
   SendMessageW(fields[0], EM_SETLIMITTEXT, 24, 0);
   navigate(!key.empty() && get(L"created") == L"yes" ? 0 : 4);
   icon.hWnd = app;

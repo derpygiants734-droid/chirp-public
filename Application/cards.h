@@ -193,7 +193,7 @@ struct Card {
     if (!pingText.empty()) {
       RECT rect{17, y + 51, cardWidth - 15, y + 99};
       auto f = CreateFontW(-17, 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
-                           L"Segoe UI");
+                           uiFace());
       auto old = SelectObject(dc, f);
       SetTextColor(dc, ink);
       DrawTextW(dc, pingText.c_str(), -1, &rect, DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -382,7 +382,13 @@ void reaction(W name, S emoji) {
     showMovie(3800, "", true);
 }
 void showTip(bool trayNotice) {
-  if (trayNotice && (!stacked.empty() || quiet || fullscreen()))
+  // Do not disturb turns off every Chirp notification, including the tray notice and test alerts.
+  if (quiet) {
+    if (!trayNotice)
+      status = "Notifications are off (Do not disturb)";
+    return;
+  }
+  if (trayNotice && (!stacked.empty() || fullscreen()))
     return;
   if (useNative) {
     notifyTray(L"Chirp Circle",

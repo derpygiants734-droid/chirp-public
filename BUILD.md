@@ -1,4 +1,4 @@
-# Building Chirp 0.1.0 Beta
+# Building Chirp 0.2.0 Beta
 
 The build produces a per-user Windows x64 installer with the client, hosting service, generated icon, six original synthesized sounds and third-party notices. No membership or host configuration is required to build it.
 

@@ -1,5 +1,5 @@
 bool autoQuiet = false, compact = false, animateCards = true, light = false, onlyPins = true;
-int paletteIndex = 0;
+int paletteIndex = 0, themeIndex = 0; // theme 1 = Master Prompter
 int gain(S id) {
   return clamp(_wtoi(get(wide("gain" + id), L"100").c_str()), 0, 100);
 }
@@ -43,4 +43,5 @@ void loadPreferences() {
   animateCards = get(L"motion") != L"0";
   light = get(L"light") == L"1";
   paletteIndex = clamp(_wtoi(get(L"accent").c_str()), 0, 3);
+  themeIndex = clamp(_wtoi(get(L"theme").c_str()), 0, 1);
 }

@@ -4,7 +4,33 @@ using namespace Gdiplus;
 COLORREF bg = RGB(10, 26, 31), panel = RGB(24, 51, 57), ink = RGB(244, 249, 242),
          dim = RGB(165, 195, 192), accent = RGB(255, 199, 84), mint = RGB(96, 225, 189),
          side = RGB(15, 37, 43);
+// Master Prompter: a console-style redesign drawn entirely in code with Consolas, which ships with
+// Windows. It adds no image or font files to the package.
+bool prompter() {
+  return themeIndex == 1;
+}
+const wchar_t *uiFace() {
+  return prompter() ? L"Consolas" : L"Segoe UI";
+}
+void applyFonts();
+COLORREF mix(COLORREF a, COLORREF b, int k) {
+  return RGB((GetRValue(a) * (10 - k) + GetRValue(b) * k) / 10,
+             (GetGValue(a) * (10 - k) + GetGValue(b) * k) / 10,
+             (GetBValue(a) * (10 - k) + GetBValue(b) * k) / 10);
+}
 void applyTheme() {
+  if (prompter()) {
+    bg = light ? RGB(243, 239, 226) : RGB(5, 8, 10);
+    side = light ? RGB(251, 248, 238) : RGB(10, 16, 19);
+    panel = light ? RGB(226, 220, 203) : RGB(19, 32, 38);
+    ink = light ? RGB(24, 22, 18) : RGB(208, 255, 226);
+    dim = light ? RGB(98, 90, 74) : RGB(104, 164, 132);
+    mint = light ? RGB(150, 82, 0) : RGB(255, 190, 60);
+    COLORREF dark[] = {RGB(57, 255, 156), mint, RGB(183, 167, 255), RGB(255, 152, 164)};
+    COLORREF day[] = {RGB(163, 42, 28), mint, RGB(92, 62, 181), RGB(171, 39, 76)};
+    accent = light ? day[paletteIndex] : dark[paletteIndex];
+    return;
+  }
   bg = light ? RGB(239, 246, 245) : RGB(10, 26, 31);
   side = light ? RGB(255, 255, 255) : RGB(15, 37, 43);
   panel = light ? RGB(218, 232, 231) : RGB(24, 51, 57);
@@ -23,6 +49,8 @@ Color color(COLORREF c, int a = 255) {
 void box(int x, int y, int w, int h, COLORREF c, int r = 9) {
   Graphics g(dc);
   g.SetSmoothingMode(SmoothingModeAntiAlias);
+  if (prompter())
+    r = min(r, 2);
   SolidBrush b(color(c));
   GraphicsPath p;
   int d = min({2 * r, w, h});
@@ -39,8 +67,9 @@ void box(int x, int y, int w, int h, COLORREF c, int r = 9) {
 }
 void label(int x, int y, int w, W s, int size = 16, COLORREF col = ink, bool bold = false,
            bool center = false) {
-  HFONT f = CreateFontW(-size, 0, 0, 0, bold || size >= 21 ? 700 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
-                        CLEARTYPE_QUALITY, 0, L"Segoe UI");
+  int px = prompter() ? max(10, size * 9 / 10) : size; // Consolas runs wider than Segoe UI
+  HFONT f = CreateFontW(-px, 0, 0, 0, bold || size >= 21 ? 700 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                        CLEARTYPE_QUALITY, 0, uiFace());
   auto old = SelectObject(dc, f);
   SetTextColor(dc, col);
   RECT r{x, y, x + w, y + size + 12};
@@ -52,6 +81,15 @@ void label(int x, int y, int w, W s, int size = 16, COLORREF col = ink, bool bol
 void btn(int x, int y, int w, W s, Action f, bool active = false) {
   RECT r{x, y, x + w, y + 38};
   bool hover = PtInRect(&r, cursor);
+  if (prompter()) {
+    // Outlined console keys; active keys are solid.
+    box(x, y, w, 38, active ? (hover ? mint : accent) : hover ? accent : mix(panel, ink, 3));
+    if (!active)
+      box(x + 1, y + 1, w - 2, 36, hover ? mix(panel, accent, 1) : panel);
+    label(x + 3, y + 10, w - 6, s, 15, active ? bg : hover ? accent : ink, true, true);
+    hits.push_back({r, f});
+    return;
+  }
   box(x, y, w, 38,
       active  ? (hover ? mint : accent)
       : light ? (hover ? RGB(186, 216, 214) : RGB(205, 224, 222))
@@ -62,8 +100,11 @@ void btn(int x, int y, int w, W s, Action f, bool active = false) {
 void art(int x, int y, int w, int h, int i) {
   COLORREF palette[] = {RGB(255, 204, 90),  RGB(87, 235, 181),  RGB(255, 137, 106),
                         RGB(100, 198, 244), RGB(215, 235, 122), RGB(253, 158, 181)};
-  auto hue = palette[i % 6];
-  box(x, y, w, h, RGB(GetRValue(hue) / 6 + 12, GetGValue(hue) / 6 + 26, GetBValue(hue) / 6 + 32), 13);
+  auto hue = prompter() ? mix(accent, palette[i % 6], 3) : palette[i % 6];
+  box(x, y, w, h,
+      prompter() ? mix(bg, hue, 1)
+                 : RGB(GetRValue(hue) / 6 + 12, GetGValue(hue) / 6 + 26, GetBValue(hue) / 6 + 32),
+      13);
   Graphics g(dc);
   g.SetSmoothingMode(SmoothingModeAntiAlias);
   int bars = w / 6;
@@ -75,13 +116,66 @@ void art(int x, int y, int w, int h, int i) {
                              pow(sin(t * 3.14159), .52);
     float length = float(value * h * .84);
     Pen pen(color(hue, 150 + int(105 * ripple)), 3.1f);
-    pen.SetStartCap(LineCapRound);
-    pen.SetEndCap(LineCapRound);
+    pen.SetStartCap(prompter() ? LineCapFlat : LineCapRound);
+    pen.SetEndCap(prompter() ? LineCapFlat : LineCapRound);
     float px = float(x + 5 + t * (w - 10));
     g.DrawLine(&pen, px, float(y + h * .5 - length * .5), px, float(y + h * .5 + length * .5));
   }
 }
+// The Master Prompter mark: a console window with a prompt and cursor, drawn rather than shipped.
+void prompterIcon(int x, int y, int s) {
+  box(x, y, s, s, accent, 2);
+  box(x + 2, y + 2, s - 4, s - 4, bg, 1);
+  box(x + 2, y + 2, s - 4, max(3, s / 7), mix(bg, accent, 3), 1);
+  Graphics g(dc);
+  g.SetSmoothingMode(SmoothingModeAntiAlias);
+  Pen pen(color(accent), max(2.f, s / 14.f));
+  pen.SetLineJoin(LineJoinMiter);
+  float u = s / 12.f;
+  PointF chevron[] = {{x + 3 * u, y + 5 * u}, {x + 5.4f * u, y + 7 * u}, {x + 3 * u, y + 9 * u}};
+  g.DrawLines(&pen, chevron, 3);
+  box(int(x + 6.4f * u), int(y + 8.4f * u), int(3.2f * u), max(2, int(u * .8f)), mint, 0);
+}
+void scanlines() {
+  auto t = [](int a, int b) { return a + (b - a) * 5 / 100; };
+  auto brush = CreateSolidBrush(RGB(t(GetRValue(bg), GetRValue(ink)), t(GetGValue(bg), GetGValue(ink)),
+                                    t(GetBValue(bg), GetBValue(ink))));
+  for (int y = 0; y < 686; y += 4) {
+    RECT r{0, y, 1080, y + 1};
+    FillRect(dc, &r, brush);
+  }
+  DeleteObject(brush);
+}
+// A small padlock, drawn in code.
+void lockIcon(int x, int y, COLORREF c) {
+  Graphics g(dc);
+  g.SetSmoothingMode(SmoothingModeAntiAlias);
+  Pen pen(color(c), 3.f);
+  g.DrawArc(&pen, x + 7, y + 2, 16, 18, 180, 180);
+  g.DrawLine(&pen, x + 7, y + 11, x + 7, y + 15);
+  g.DrawLine(&pen, x + 23, y + 11, x + 23, y + 15);
+  box(x + 3, y + 14, 24, 18, c, 4);
+  box(x + 13, y + 19, 4, 8, bg, 2);
+}
+int popup(vector<W> options) {
+  auto menu = CreatePopupMenu();
+  for (size_t i = 0; i < options.size(); i++)
+    AppendMenuW(menu, MF_STRING, i + 1, options[i].c_str());
+  POINT pt;
+  GetCursorPos(&pt);
+  int choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, app, nullptr);
+  DestroyMenu(menu);
+  return choice;
+}
+// Status colors stay the same in every theme: green online, amber away, red busy.
+COLORREF statusColor(char p) {
+  return p == 'A' ? RGB(245, 170, 40) : p == 'B' ? RGB(235, 80, 80) : RGB(60, 200, 120);
+}
 void logo(int x, int y) {
+  if (prompter()) {
+    prompterIcon(x, y, 36);
+    return;
+  }
   static auto bird = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 48,
                                        48, LR_DEFAULTCOLOR);
   DrawIconEx(dc, x, y, bird, 36, 36, 0, nullptr, DI_NORMAL);
@@ -169,6 +263,8 @@ int hoverSound(POINT p) {
 void draw() {
   hits.clear();
   box(-20, -20, 1200, 800, bg);
+  if (prompter())
+    scanlines();
   if (page == 4) {
     if (creating) {
       box(245, 35, 590, 616, side, 23);
@@ -213,13 +309,14 @@ void draw() {
   for (int i = 0; i < 3; i++)
     btn(
         18, 132 + i * 49, 198, vector<W>{L"Sound library", L"My Circle", L"Settings"}[i],
-        [i] { navigate(i); }, page == i);
+        [i] { navigate(i); }, page == i || (i == 2 && page == 5));
   label(25, 314, 185, L"ONLINE NOW", 13, dim, true);
   int online = 0;
   for (auto &p : people)
     if (p.state == 'O' && online < 4) {
       int y = 352 + online++ * 36;
-      box(26, y + 5, 9, 9, mint);
+      char pr = peers[p.code].presence;
+      box(26, y + 5, 9, 9, statusColor(pr));
       label(46, y, 164, wide(p.label), 16);
     }
   if (!online) {
@@ -227,11 +324,22 @@ void draw() {
     label(25, 377, 193, L"See My Circle", 15, dim);
   }
   box(16, 510, 202, 150, panel, 15);
-  label(30, 527, 172, wide(username), 18, ink, true);
+  label(30, 527, 96, wide(username), 18, ink, true);
+  btn(128, 519, 84, presenceName(myPresence) + L" \u25be", [] {
+    int n = popup({L"Online", L"Away", L"Busy", L"Invisible (appear offline)"});
+    if (n) {
+      setPresence("OABI"[n - 1]);
+      status = "Status: " + narrow(presenceName(myPresence));
+    }
+  });
   label(30, 560, 175, hostMode ? L"CIRCLE HOST" : L"CIRCLE MEMBER", 12, dim, true);
   label(30, 579, 182, ready ? L"Online" : L"Reconnecting", 17, mint, true);
   btn(29, 609, 175, hostMode ? L"Manage Circle" : L"My Circle", [] { navigate(1); });
-  label(272, 30, 520, vector<W>{L"Sound library", L"My Circle", L"Settings", L"Trim clip"}[page], 33);
+  label(272, 30, 600,
+        W(prompter() ? L"> " : L"") +
+            vector<W>{L"Sound library", L"My Circle", L"Settings", L"Trim clip", L"",
+                      L"Privacy & network"}[page],
+        33);
   box(276, 84, 9, 9, ready ? mint : RGB(244, 179, 94));
   label(297, 78, 560, wide(status), 15, dim);
   if (page == 0) {
@@ -278,6 +386,8 @@ void draw() {
             x + 178, y + 10, 55, pinned(t.code) ? L"Unpin" : L"Pin", [t] { pinItem(t.code); },
             pinned(t.code));
       label(x + 14, y + 80, 215, wide(t.label), 18, ink, true);
+      if (!t.by.empty())
+        label(x + 14, y + 99, 215, L"by " + wide(t.by), 12, dim);
       hits.push_back({{x, y, x + 244, y + 108}, [t] { play(t.code); }});
       btn(x + 11, y + 113, 104, L"Play", [t] { play(t.code); });
       btn(x + 126, y + 113, 106, L"Send", [t] { ping(t.code); }, true);
@@ -324,12 +434,14 @@ void draw() {
       auto p = people[first + j];
       int y = 208 + 60 * j;
       label(274, y + 7, 195, wide(p.label), 18, ink, true);
+      char pr = peers[p.code].presence;
       label(469, y + 8, 105,
-            p.state == 'O'   ? L"Online"
+            p.state == 'O'   ? presenceName(pr)
             : p.state == 'R' ? L"Request"
             : p.state == 'P' ? L"Pending"
                              : L"Offline",
-            16, p.state == 'O' ? mint : dim);
+            16,
+            p.state != 'O' ? dim : statusColor(pr));
 
       if (p.state == 'O' || p.state == 'F') {
         btn(
@@ -382,7 +494,36 @@ void draw() {
           }
         },
         true);
-    label(273, 248, 500, L"Appearance", 20, ink, true);
+    label(273, 248, 240, L"Appearance", 20, ink, true);
+    // Theme picker. Master Prompter has its own icon, drawn in its own colors.
+    btn(520, 240, 200, L"Classic", [] {
+      themeIndex = 0;
+      put(L"theme", L"0");
+      applyTheme();
+      applyFonts();
+      closeCards();
+    }, !prompter());
+    {
+      RECT r{732, 236, 1036, 282};
+      bool on = prompter(), hover = PtInRect(&r, cursor);
+      auto keep = make_tuple(bg, accent, mint, themeIndex);
+      themeIndex = 1;
+      bg = light ? RGB(243, 239, 226) : RGB(5, 8, 10);
+      accent = light ? RGB(163, 42, 28) : RGB(57, 255, 156);
+      mint = light ? RGB(150, 82, 0) : RGB(255, 190, 60);
+      box(732, 236, 304, 46, on || hover ? accent : mix(bg, accent, 3));
+      box(734, 238, 300, 42, bg);
+      prompterIcon(742, 241, 36);
+      label(788, 248, 240, L"Master Prompter", 17, accent, true);
+      tie(bg, accent, mint, themeIndex) = keep;
+      hits.push_back({r, [] {
+                        themeIndex = 1;
+                        put(L"theme", L"1");
+                        applyTheme();
+                        applyFonts();
+                        closeCards();
+                      }});
+    }
     btn(273, 285, 169, light ? L"Light mode" : L"Dark mode", [] {
       light = !light;
       put(L"light", light ? L"1" : L"0");
@@ -392,7 +533,7 @@ void draw() {
     });
     for (int i = 0; i < 4; i++)
       btn(
-          454 + i * 148, 285, 138, vector<W>{L"Honey", L"Mint", L"Iris", L"Rose"}[i],
+          454 + i * 148, 285, 138, vector<W>{prompter() ? L"Phosphor" : L"Honey", prompter() ? L"Amber" : L"Mint", L"Iris", L"Rose"}[i],
           [i] {
             paletteIndex = i;
             put(L"accent", to_wstring(i));
@@ -412,11 +553,12 @@ void draw() {
         ShellExecuteW(app, L"open", releases, nullptr, nullptr, SW_SHOW);
       else
         MessageBoxW(app,
-                    L"Chirp Circle 0.1.0 Beta. This build has no release feed. Install updates "
+                    L"Chirp Circle 0.2.0 Beta. This build has no release feed. Install updates "
                     L"manually from your trusted publisher.",
                     L"Updates", MB_OK);
     });
-    label(273, 425, 310, L"Notifications", 20, ink, true);
+    label(273, 425, 220, L"Notifications", 20, ink, true);
+    btn(504, 421, 245, L"Privacy & network", [] { navigate(5); });
     btn(
         765, 352, 271, autoQuiet ? L"Fullscreen DND: On" : L"Fullscreen DND: Off",
         [] {
@@ -454,8 +596,47 @@ void draw() {
     btn(504, 483, 245, L"Windows notifications",
         [] { ShellExecuteW(app, L"open", L"ms-settings:notifications", nullptr, nullptr, SW_SHOW); });
     label(274, 544, 750,
-          L"Chirp and Compact support quick reactions. Fullscreen DND silences incoming pings.", 15,
+          L"Do not disturb turns off every Chirp notification. Fullscreen DND only during games.", 15,
           dim);
+  } else if (page == 5) {
+    // Plain-language summary of everything Chirp does on the network. Keep it true to the code:
+    // the app only talks to the Circle host from the invite (TCP 49317) and to Circle members (UDP).
+    label(274, 112, 760, L"What Chirp sends, where it goes, and what stays with you.", 17, dim);
+    struct Point {
+      W title, text;
+    };
+    vector<Point> points = {
+        {L"No accounts. No company servers.",
+         L"Nothing goes to the makers of Chirp. No sign-in, tracking, ads or analytics."},
+        {hostMode ? L"Your PC is the Circle" : L"Your Circle lives on a friend's PC",
+         hostMode ? L"Friends connect to this PC on port 49317. Shared sounds stay in your folder."
+                  : L"Chirp only connects to the host in your invite, on port 49317."},
+        {L"Only people with the invite get in",
+         L"The host can make a new invite or remove someone at any time."},
+        {L"Everything is encrypted",
+         L"Pings and library syncs are locked between your PC and your friends' PCs."},
+        {L"What your Circle can see",
+         L"Your name, a random ID made on this PC, your status and your address for pings."},
+        {L"Your data stays on this PC",
+         L"Profile and downloads stay in AppData\\Local\\ChirpCircle, even after uninstalling."}};
+    for (size_t i = 0; i < points.size(); i++) {
+      int x = 270 + int(i % 2) * 388, y = 148 + int(i / 2) * 128;
+      box(x, y, 378, 116, panel, 14);
+      lockIcon(x + 16, y + 18, i == 0 ? accent : mint);
+      label(x + 58, y + 18, 306, points[i].title, 16, ink, true);
+      HFONT f = CreateFontW(prompter() ? -14 : -15, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                            CLEARTYPE_QUALITY, 0, uiFace());
+      auto old = SelectObject(dc, f);
+      SetTextColor(dc, dim);
+      RECT r{x + 58, y + 46, x + 364, y + 108};
+      DrawTextW(dc, points[i].text.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
+      SelectObject(dc, old);
+      DeleteObject(f);
+    }
+    label(274, 540, 560, L"If a network blocks direct pings, Chirp does not reroute them.", 14, dim);
+    label(274, 562, 560, L"Shared sounds go to the host. Removed members keep copies they downloaded.", 14,
+          dim);
+    btn(890, 545, 146, L"Back", [] { navigate(2); });
   } else {
     label(275, 144, 755, filesystem::path(source).filename().wstring(), 22);
     label(275, 207, 270, L"Start in seconds", 16, dim);

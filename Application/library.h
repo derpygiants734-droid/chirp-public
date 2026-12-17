@@ -101,6 +101,32 @@ struct Library {
 };
 Library library;
 mutex libLock, scanLock;
+// Host only: who shared each uploaded sound. Kept beside settings, never in the shared folder.
+mutex creditLock;
+map<S, S> credits;
+void loadCredits() {
+  lock_guard<mutex> lock(creditLock);
+  ifstream f(fs::path(dir + L"uploaders.txt"));
+  S id, name;
+  while (f >> id >> name && credits.size() < 2000)
+    if (id.size() == 64 && name.size() <= 24)
+      credits[id] = name;
+}
+void credit(S id, S name) {
+  if (name.empty() || name.size() > 24)
+    return;
+  lock_guard<mutex> lock(creditLock);
+  if (credits.count(id))
+    return;
+  credits[id] = name;
+  ofstream f(fs::path(dir + L"uploaders.txt"), ios::app | ios::binary);
+  f << id << " " << name << "\n";
+}
+S creditFor(const S &id) {
+  lock_guard<mutex> lock(creditLock);
+  auto it = credits.find(id);
+  return it == credits.end() ? "" : it->second;
+}
 atomic<bool> rescan{true};
 bool setupRoot() {
   return !root.empty() && plain(root) && ensure(root / L"Sounds") && ensure(root / L"GIFs") &&
@@ -166,8 +192,12 @@ void scanLibrary() {
     if (e != L".wav" && e != L".mp3" && e != L".ogg")
       continue;
     S id = index(p, false);
-    if (!id.empty() && next.sounds.insert(id).second)
+    if (!id.empty() && next.sounds.insert(id).second) {
       next.manifest += "S " + id + " " + displayLabel(p.stem().wstring()) + "\n";
+      S by = creditFor(id);
+      if (!by.empty())
+        next.manifest += "B " + id + " " + by + "\n"; // 0.1.0 clients skip this line
+    }
   }
   auto add = [&](fs::path p, W group) {
     if (ext(p) != L".gif" || next.gifs.size() >= 1500)
@@ -200,7 +230,7 @@ void scanLibrary() {
   lock_guard<mutex> lock(libLock);
   library = move(next);
 }
-Response mediaRoute(S route, const S &data, bool canUpload) {
+Response mediaRoute(S route, const S &data, bool canUpload, S by = "") {
   lock_guard<mutex> lock(libLock);
   if (route == "catalog")
     return {library.catalog, {}};
@@ -242,6 +272,8 @@ Response mediaRoute(S route, const S &data, bool canUpload) {
           : root / L"Sounds" / wide((title.empty() ? "Clip" : title) + "-" + id.substr(0, 8) + ".wav");
   if (!saveNew(p, b))
     return {{}, "Cannot save item"};
+  if (!gif)
+    credit(id, by);
   rescan = true;
   return {id, {}};
 }

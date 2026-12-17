@@ -25,13 +25,22 @@ sockaddr_in endpoint(S addr, int port) {
   inet_pton(AF_INET, addr.c_str(), &a.sin_addr);
   return a;
 }
+// Status shown to the Circle: O online, A away, B busy, I invisible (shown as offline).
+char myPresence = 'O';
 struct Peer {
   S pub, name;
+  char presence = 'O';
   sockaddr_in addr{};
   bool want = false, incoming = false;
   ULONGLONG discovered = 0, seen = 0, lastPing = 0, lastReaction = 0;
 };
 map<S, Peer> peers;
+// Members follow the host's clock so a PC with the wrong time or time zone can still ping.
+// The host sends its time with every sync. 0.1.0 hosts don't, and the offset stays 0.
+long long clockOffset = 0;
+long long circleTime() {
+  return (long long)time(nullptr) + clockOffset;
+}
 ULONGLONG lastSent = 0;
 void refresh() {
   people.clear();
@@ -54,6 +63,9 @@ void initPeer() {
     randombytes_buf(secret.data(), 32);
     put(L"secret", wide(hexbytes((Byte *)secret.data(), 32)));
   }
+  W saved = get(L"presence", L"O");
+  if (saved.size() == 1 && W(L"OABI").find(saved[0]) != W::npos)
+    myPresence = char(saved[0]);
   Byte pub[32];
   crypto_scalarmult_base(pub, (Byte *)secret.data());
   publicHex = hexbytes(pub, 32);
@@ -87,7 +99,10 @@ S registration() {
 void direct(Peer &p, S kind, S data = "") {
   if (!p.addr.sin_port)
     return;
-  S payload = to_string(time(nullptr)) + " " + kind + " " + username + " " + data;
+  // HELLO carries the status letter after the name. 0.1.0 clients ignore it.
+  if (kind == "HELLO" && data.empty())
+    data = S(1, myPresence);
+  S payload = to_string(circleTime()) + " " + kind + " " + username + " " + data;
   S pub = binary(p.pub), msg = publicHex + S(24 + 16 + payload.size(), 0);
   if (pub.size() != 32)
     return;
@@ -146,8 +161,19 @@ void ping(S clip) {
       n++;
     }
   status = n ? "Ping sent to " + to_string(n) : "Select an online friend";
-  if (n)
+  if (n) {
     lastSent = GetTickCount64();
+    play(clip); // the sender hears what they sent
+  }
+}
+void setPresence(char presence) {
+  myPresence = presence;
+  put(L"presence", W(1, wchar_t(presence)));
+  for (auto &[c, p] : peers)
+    direct(p, "HELLO");
+}
+W presenceName(char p) {
+  return p == 'A' ? L"Away" : p == 'B' ? L"Busy" : p == 'I' ? L"Invisible" : L"Online";
 }
 void receive() {
   if (udp == INVALID_SOCKET || !ready)
@@ -176,12 +202,13 @@ void receive() {
     istringstream input(plain);
     long long stamp;
     S kind, name;
-    if (!(input >> stamp >> kind >> name) || stamp < time(nullptr) - 30 || stamp > time(nullptr) + 30)
+    // Two minutes either way: 0.1.0 members still use their own clocks.
+    if (!(input >> stamp >> kind >> name) || stamp < circleTime() - 120 || stamp > circleTime() + 120)
       continue;
     auto now = GetTickCount64();
     used[nonce] = now;
     for (auto it = used.begin(); it != used.end();)
-      if (now - it->second > 65000)
+      if (now - it->second > 300000)
         it = used.erase(it);
       else
         ++it;
@@ -189,10 +216,14 @@ void receive() {
       continue;
     p.addr = from;
     if (kind == "HELLO") {
-      bool redraw = !p.seen || now - p.seen > 9000;
+      S extra;
+      input >> extra;
+      char presence = extra.size() == 1 && S("OABI").find(extra[0]) != S::npos ? extra[0] : 'O';
+      bool redraw = !p.seen || now - p.seen > 9000 || presence != p.presence;
       if (hostMode)
         noteAddress(pub, from);
-      p.seen = now;
+      p.presence = presence;
+      p.seen = presence == 'I' ? 0 : now; // invisible members are shown offline
       if (redraw) {
         direct(p, "HELLO");
         refresh();
