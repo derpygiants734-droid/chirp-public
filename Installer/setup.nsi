@@ -3,7 +3,7 @@ Unicode true
 !include "FileFunc.nsh"
 !include "Sections.nsh"
 Name "Chirp Circle"
-OutFile "../Builds/Chirp-Setup-v0.2.1.exe"
+OutFile "../Builds/Chirp-Setup-v0.2.2.exe"
 InstallDir "$LOCALAPPDATA\Programs\ChirpCircle"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -17,9 +17,20 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+; Quit a running Chirp, tray included. 0.2.2+ exits cleanly on WM_APP+9 (0x8009);
+; older builds that ignore it are closed with taskkill.
+!macro CloseChirp
+FindWindow $0 "Chirp Circle"
+StrCmp $0 0 +3
+SendMessage $0 0x8009 0 0 /TIMEOUT=3000
+Sleep 1500
+nsExec::Exec 'taskkill /F /IM ChirpCircle.exe'
+Sleep 500
+!macroend
 !define reg "Software\Microsoft\Windows\CurrentVersion\Uninstall\ChirpCircle"
 Section "Chirp Circle" core
 SectionIn RO
+!insertmacro CloseChirp
 SetOutPath "$INSTDIR"
 File "..\Application\ChirpCircle.exe"
 File "..\Application\*.wav"
@@ -27,7 +38,7 @@ File "..\Application\LICENSES.txt"
 WriteUninstaller "$INSTDIR\Uninstall.exe"
 CreateShortcut "$SMPROGRAMS\Chirp Circle.lnk" "$INSTDIR\ChirpCircle.exe"
 WriteRegStr HKCU "${reg}" "DisplayName" "Chirp Circle"
-WriteRegStr HKCU "${reg}" "DisplayVersion" "0.2.1"
+WriteRegStr HKCU "${reg}" "DisplayVersion" "0.2.2"
 WriteRegStr HKCU "${reg}" "DisplayIcon" "$INSTDIR\ChirpCircle.exe"
 WriteRegStr HKCU "${reg}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
@@ -38,6 +49,7 @@ Section /o "Start with Windows" startup
 CreateShortcut "$SMSTARTUP\Chirp Circle.lnk" "$INSTDIR\ChirpCircle.exe"
 SectionEnd
 Section "Uninstall"
+!insertmacro CloseChirp
 Delete "$INSTDIR\LICENSES.txt"
 Delete "$INSTDIR\ChirpCircle.exe"
 Delete "$INSTDIR\pop.wav"

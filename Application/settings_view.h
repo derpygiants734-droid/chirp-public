@@ -1,7 +1,6 @@
 void applyLook(int i) {
   themeIndex = i;
-  put(L"look", to_wstring(i));
-  put(L"theme", i == 6 ? L"1" : L"0"); // read by 0.2.0 betas before the seven themes
+  put(L"style", to_wstring(i));
   paletteIndex = 0;
   put(L"accent", L"0");
   applyTheme();
@@ -51,40 +50,53 @@ void settingsView() {
       InvalidateRect(fields[0], nullptr, TRUE);
     });
     for (int i = 0; i < (int)themeNames.size(); i++) {
-      int x = 298 + i % 4 * 180, y = 245 + i / 4 * 86;
-      box(x, y, 172, 74, i == themeIndex ? accent : panel, 12);
-      box(x + 2, y + 2, 168, 70, themeColor(i, 0), 10);
-      if (i == 6) {
-        // Custom icon and label for Master Prompter, in its own colors whatever theme is active.
-        auto keepBg = bg, keepAccent = accent, keepMint = mint;
-        int keepTheme = themeIndex;
-        themeIndex = 6;
-        bg = themeColor(6, 0);
-        accent = themeColor(6, 3);
-        mint = light ? RGB(150, 82, 0) : RGB(255, 190, 60);
-        prompterIcon(x + 12, y + 17, 40);
-        label(x + 62, y + 14, 104, L"Master", 15, accent, true);
-        label(x + 62, y + 36, 104, L"Prompter", 15, accent, true);
-        themeIndex = keepTheme;
-        bg = keepBg;
-        accent = keepAccent;
-        mint = keepMint;
-      } else {
-        box(x + 12, y + 17, 38, 38, themeColor(i, 2), 11);
-        box(x + 21, y + 26, 20, 20, themeColor(i, 3), 10);
-        label(x + 60, y + 24, 106, themeNames[i], 15, ink, true);
-      }
-      hits.push_back({{x, y, x + 172, y + 74}, [i] { applyLook(i); }});
+      int x = 298 + i * 144, y = 238;
+      box(x, y, 135, 78, i == themeIndex ? accent : panel, 12);
+      box(x + 2, y + 2, 131, 74, themeColor(i, 0), 10);
+      // Each card shows its own icon and name in its own colors, whatever theme is active.
+      auto keepBg = bg, keepAccent = accent, keepMint = mint;
+      bg = themeColor(i, 0);
+      accent = themeColor(i, 3);
+      mint = themeColor(i, 6);
+      themeIcon(i, x + 10, y + 20, 38);
+      if (i == 0) {
+        label(x + 56, y + 16, 76, L"Master", 15, accent, true);
+        label(x + 56, y + 38, 76, L"Prompter", 15, accent, true);
+      } else
+        label(x + 56, y + 28, 76, themeNames[i], 16, accent, true);
+      bg = keepBg;
+      accent = keepAccent;
+      mint = keepMint;
+      hits.push_back({{x, y, x + 135, y + 78}, [i] { applyLook(i); }});
     }
-    label(297, 431, 280, L"Accent color", 17, ink, true);
+    label(297, 330, 280, L"Tint", 17, ink, true);
+    for (int i = 0; i < (int)tintNames.size(); i++) {
+      int x = 297 + i * 103, y = 362;
+      RECT r{x, y, x + 97, y + 40};
+      bool on = i == tintIndex, hover = PtInRect(&r, cursor);
+      box(x, y, 97, 40, on ? accent : hover ? mix(panel, accent, 3) : panel);
+      if (!on)
+        box(x + 1, y + 1, 95, 38, hover ? mix(panel, accent, 1) : panel);
+      // Swatch: the tint's backdrop with its old accent in the corner (None shows the theme's own).
+      box(x + 9, y + 11, 18, 18, mix(ink, bg, 6));
+      box(x + 10, y + 12, 16, 16, i ? tintColor(i, 0) : themeColor(themeIndex, 0));
+      box(x + 16, y + 18, 8, 8, i ? tintColor(i, 3) : themeColor(themeIndex, 3));
+      label(x + 32, y + 11, 62, tintNames[i], 13, on ? bg : ink, true);
+      hits.push_back({r, [i] {
+                        tintIndex = i;
+                        put(L"tint", to_wstring(i));
+                        applyTheme();
+                        closeCards();
+                      }});
+    }
+    label(297, 423, 280, L"Accent color", 17, ink, true);
     for (int i = 0; i < 4; i++) {
       int x = 297 + i * 180;
       if (i == paletteIndex)
-        box(x, 469, 162, 52, panel, 11);
-      box(x + 13, 484, 22, 22, accentColor(i), 11);
-      label(x + 49, 484, 110, vector<W>{L"Theme", prompter() ? L"Amber" : L"Mint", L"Iris", L"Rose"}[i], 16, ink,
-            true);
-      hits.push_back({{x, 469, x + 162, 521}, [i] {
+        box(x, 461, 162, 52, panel, 11);
+      box(x + 13, 476, 22, 22, accentColor(i), 11);
+      label(x + 49, 476, 110, vector<W>{L"Theme", secondName(), L"Iris", L"Rose"}[i], 16, ink, true);
+      hits.push_back({{x, 461, x + 162, 513}, [i] {
                         paletteIndex = i;
                         put(L"accent", to_wstring(i));
                         applyTheme();
@@ -146,8 +158,8 @@ void newsView() {
        L"Sending plays the sound for you too. Pick Online, Away, Busy or Invisible under your name."},
       {L"Notifications can be turned off",
        L"Alert style → Off turns on Do not disturb for this PC: no pings, sounds or popups."},
-      {L"Seven themes and a privacy page",
-       L"Master Prompter redesigns all of Chirp. Sync & Privacy explains what Chirp sends."}};
+      {L"Five terminal themes",
+       L"Master Prompter, Root, Cipher, Daemon and Kernel. The old colors are now Tints. Settings → Appearance."}};
   for (int i = 0; i < 5; i++) {
     int y = 160 + i * 80;
     box(274, y, 765, 70, panel, 12);

@@ -1,7 +1,7 @@
 bool compact = false, animateCards = true, light = false, onlyPins = true;
-// Themes: 0 Lagoon (the original look), 1 Midnight, 2 Forest, 3 Ember, 4 Orchid, 5 Glacier,
-// 6 Master Prompter.
-int paletteIndex = 0, themeIndex = 0;
+// Themes ("style"): 0 Master Prompter, 1 Root, 2 Cipher, 3 Daemon, 4 Kernel.
+// Tints ("tint"): 0 None, 1 Lagoon, 2 Midnight, 3 Forest, 4 Ember, 5 Orchid, 6 Glacier.
+int paletteIndex = 0, themeIndex = 0, tintIndex = 0;
 int gain(S id) {
   return clamp(_wtoi(get(wide("gain" + id), L"100").c_str()), 0, 100);
 }
@@ -47,7 +47,14 @@ void loadPreferences() {
   animateCards = get(L"motion") != L"0";
   light = get(L"light") == L"1";
   paletteIndex = clamp(_wtoi(get(L"accent").c_str()), 0, 3);
-  // Before the seven themes, "theme" was 0 Classic or 1 Master Prompter.
-  W look = get(L"look");
-  themeIndex = look.empty() ? (get(L"theme") == L"1" ? 6 : 0) : clamp(_wtoi(look.c_str()), 0, 6);
+  // 0.2.2: every theme is a terminal. Upgrades start on Master Prompter, and an old color theme
+  // ("look" 0-5 in 0.2.1; 0.2.0 saved only "theme" 1 for Master Prompter) becomes the matching tint.
+  if (get(L"style").empty()) {
+    W look = get(L"look");
+    int old = look.empty() ? 6 : clamp(_wtoi(look.c_str()), 0, 6);
+    put(L"style", L"0");
+    put(L"tint", to_wstring(old == 6 ? 0 : old + 1));
+  }
+  themeIndex = clamp(_wtoi(get(L"style").c_str()), 0, 4);
+  tintIndex = clamp(_wtoi(get(L"tint").c_str()), 0, 6);
 }

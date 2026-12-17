@@ -30,7 +30,7 @@ W source;
 S selection, previewRoute;
 bool trimming = false;
 S revision, mycode, status = "Offline  /  Local preview", server, key, username;
-#define CHIRP_VERSION_W L"0.2.1"
+#define CHIRP_VERSION_W L"0.2.2"
 // Sound artwork is shared as raw 320 x 160 pixels.
 constexpr int thumbW = 320, thumbH = 160, thumbBytes = thumbW * thumbH * 3;
 bool validThumb(size_t n) {
@@ -331,6 +331,11 @@ void restore() {
   SetForegroundWindow(app);
 }
 LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+  // Sent by the installer and uninstaller: quit fully, removing the tray icon (closing only hides to the tray).
+  if (m == WM_APP + 9) {
+    DestroyWindow(app);
+    return 0;
+  }
   if (auto c = (Card *)GetWindowLongPtrW(h, GWLP_USERDATA))
     return c->event(h, m, w, l);
   if (mini && h == mini)
@@ -660,7 +665,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   if (W(args) != L"--smoke") {
     auto guard = CreateMutexW(nullptr, FALSE, L"Local\\ChirpCircleV1");
     if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
-      auto h = FindWindowW(L"Chirp Circle", L"Chirp Circle   /   0.2.1 Beta");
+      auto h = FindWindowW(L"Chirp Circle", L"Chirp Circle   /   0.2.2 Beta");
       if (h)
         PostMessage(h, WM_APP + 2, 0, WM_LBUTTONUP);
       return 0;
@@ -715,7 +720,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   RECT r{0, 0, 1080, 686};
   AdjustWindowRect(&r, style, FALSE);
   app =
-      CreateWindowW(wc.lpszClassName, L"Chirp Circle   /   0.2.1 Beta", style, CW_USEDEFAULT,
+      CreateWindowW(wc.lpszClassName, L"Chirp Circle   /   0.2.2 Beta", style, CW_USEDEFAULT,
                     CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
   RECT gr{0, 0, 728, 622};
   DWORD gs = WS_CAPTION | WS_SYSMENU;

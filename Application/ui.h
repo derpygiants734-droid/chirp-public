@@ -3,48 +3,69 @@ vector<pair<RECT, Action>> hits;
 using namespace Gdiplus;
 COLORREF bg = RGB(10, 26, 31), panel = RGB(24, 51, 57), ink = RGB(244, 249, 242), dim = RGB(165, 195, 192),
          accent = RGB(255, 199, 84), mint = RGB(96, 225, 189), side = RGB(15, 37, 43);
-const vector<W> themeNames = {L"Lagoon", L"Midnight", L"Forest", L"Ember", L"Orchid", L"Glacier", L"Master Prompter"};
-// Master Prompter: a console-style redesign drawn entirely in code with Consolas, which ships with
-// Windows. It adds no image or font files to the package.
+// Every theme is console-style (Consolas, square corners, scanlines), drawn in code so it adds no assets.
+// Master Prompter first, then four more terminals. The old color themes live on as backdrop tints.
+const vector<W> themeNames = {L"Master Prompter", L"Root", L"Cipher", L"Daemon", L"Kernel"};
+const vector<W> tintNames = {L"None", L"Lagoon", L"Midnight", L"Forest", L"Ember", L"Orchid", L"Glacier"};
 bool prompter() {
-  return themeIndex == 6;
+  return true;
 }
 const wchar_t *uiFace() {
-  return prompter() ? L"Consolas" : L"Segoe UI";
+  return L"Consolas";
 }
 void applyFonts();
-COLORREF themeColor(int theme, int slot) {
-  static constexpr unsigned dark[][4] = {
-      {0x0a1a1f, 0x0f252b, 0x183339, 0xffc754}, {0x101427, 0x171d35, 0x242d4b, 0x9db8ff},
-      {0x0e211a, 0x152f25, 0x214435, 0xb6e787}, {0x231518, 0x341f21, 0x492b2c, 0xffac73},
-      {0x1c1328, 0x2b1d3b, 0x402956, 0xe1acff}, {0x0a1b29, 0x102b3e, 0x1a4056, 0x71deff},
-      {0x05080a, 0x0a1013, 0x132026, 0x39ff9c}};
-  static constexpr unsigned day[][4] = {
-      {0xeff6f5, 0xffffff, 0xdae8e7, 0x925200}, {0xf1f3ff, 0xffffff, 0xdde4fa, 0x324da3},
-      {0xedf7ed, 0xfcfffb, 0xd5ebd9, 0x2e662a}, {0xfff2e9, 0xfffbf7, 0xf7dfd4, 0x9c401e},
-      {0xf8effe, 0xfffaff, 0xebdaf6, 0x713192}, {0xebf7fd, 0xfaffff, 0xd4eaf7, 0x085b84},
-      {0xf3efe2, 0xfbf8ee, 0xe2dccb, 0xa32a1c}};
-  auto c = (light ? day : dark)[theme][slot];
-  return RGB(c >> 16, c >> 8, c);
+// Keep these tables at file scope with plain index clamping: GCC 13 MinGW misread
+// function-local static tables at -Os.
+// Slots: 0 background, 1 sidebar, 2 panel, 3 accent, 4 text, 5 dim text, 6 second highlight.
+static const unsigned themeDark[5][7]={
+  {0x05080a,0x0a1013,0x132026,0x39ff9c,0xd0ffe2,0x68a484,0xffbe3c},  // Master Prompter: phosphor green, amber
+  {0x0c0505,0x150909,0x281313,0xff4d4d,0xffdcd5,0xb8857e,0xffb347},  // Root: red alert shell
+  {0x03090f,0x07121b,0x0f2231,0x3fe0ff,0xd6f6ff,0x6fa3b5,0xc7ff5e},  // Cipher: ice cyan, lime
+  {0x0a0612,0x120b1e,0x221637,0xc77dff,0xefe2ff,0x9c88b8,0xff5fb0},  // Daemon: violet, hot pink
+  {0x0b0802,0x140e04,0x261b08,0xffb000,0xffe6b0,0xb08a4a,0x66d9ef}}; // Kernel: amber CRT, cyan
+static const unsigned themeDay[5][7]={
+  {0xf3efe2,0xfbf8ee,0xe2dccb,0xa32a1c,0x181612,0x625a4a,0x965200},
+  {0xf6ece9,0xfffaf8,0xead6d1,0xb3121b,0x2a1210,0x6e4a44,0x9a4a00},
+  {0xe9f2f5,0xf8fcfd,0xd3e3ea,0x006b86,0x0c1f26,0x476470,0x4a6b00},
+  {0xf2edf8,0xfcfaff,0xe2d8ef,0x6a2bb0,0x1d1229,0x5d4c72,0xa3155f},
+  {0xf5efe0,0xfffbf0,0xe8dcc0,0x8a5a00,0x241a06,0x6b5a36,0x00657a}};
+COLORREF themeColor(int theme,int slot){
+ int t=theme<0?0:theme>4?4:theme;unsigned c=light?themeDay[t][slot]:themeDark[t][slot];
+ return RGB(c>>16,c>>8,c);
+}
+// The old color themes, as background, sidebar and panel colors to blend toward.
+// Slot 3 is the old theme's accent, shown on its swatch.
+static const unsigned tintDark[6][4]={
+  {0x0a1a1f,0x0f252b,0x183339,0xffc754},{0x101427,0x171d35,0x242d4b,0x9db8ff},{0x0e211a,0x152f25,0x214435,0xb6e787},
+  {0x231518,0x341f21,0x492b2c,0xffac73},{0x1c1328,0x2b1d3b,0x402956,0xe1acff},{0x0a1b29,0x102b3e,0x1a4056,0x71deff}};
+static const unsigned tintDay[6][4]={
+  {0xeff6f5,0xffffff,0xdae8e7,0x925200},{0xf1f3ff,0xffffff,0xdde4fa,0x324da3},{0xedf7ed,0xfcfffb,0xd5ebd9,0x2e662a},
+  {0xfff2e9,0xfffbf7,0xf7dfd4,0x9c401e},{0xf8effe,0xfffaff,0xebdaf6,0x713192},{0xebf7fd,0xfaffff,0xd4eaf7,0x085b84}};
+COLORREF tintColor(int tint,int slot){
+ int t=tint<1?0:tint>6?5:tint-1;unsigned c=light?tintDay[t][slot]:tintDark[t][slot];
+ return RGB(c>>16,c>>8,c);
+}
+const W secondName() {
+  return vector<W>{L"Amber", L"Ember", L"Lime", L"Pink", L"Cyan"}[themeIndex < 0 || themeIndex > 4 ? 0 : themeIndex];
 }
 COLORREF accentColor(int index) {
-  COLORREF colors[] = {themeColor(themeIndex, 3), mint, light ? RGB(92, 62, 181) : RGB(183, 167, 255),
+  COLORREF colors[] = {themeColor(themeIndex, 3), themeColor(themeIndex, 6), light ? RGB(92, 62, 181) : RGB(183, 167, 255),
                        light ? RGB(171, 39, 76) : RGB(255, 152, 164)};
   return colors[index];
 }
+COLORREF mix(COLORREF a, COLORREF b, int k);
 void applyTheme() {
   bg = themeColor(themeIndex, 0);
   side = themeColor(themeIndex, 1);
   panel = themeColor(themeIndex, 2);
-  ink = light ? RGB(15, 37, 43) : RGB(244, 249, 242);
-  dim = light ? RGB(67, 87, 100) : RGB(175, 193, 202);
-  mint = light ? RGB(0, 112, 91) : RGB(96, 225, 189);
-  if (prompter()) {
-    // Phosphor text on near-black (dark) or typewriter ink on paper (light); amber marks live state.
-    ink = light ? RGB(24, 22, 18) : RGB(208, 255, 226);
-    dim = light ? RGB(98, 90, 74) : RGB(104, 164, 132);
-    mint = light ? RGB(150, 82, 0) : RGB(255, 190, 60);
+  if (tintIndex > 0) {
+    bg = mix(bg, tintColor(tintIndex, 0), 7);
+    side = mix(side, tintColor(tintIndex, 1), 7);
+    panel = mix(panel, tintColor(tintIndex, 2), 7);
   }
+  ink = themeColor(themeIndex, 4);
+  dim = themeColor(themeIndex, 5);
+  mint = themeColor(themeIndex, 6);
   accent = accentColor(paletteIndex);
 }
 COLORREF mix(COLORREF a, COLORREF b, int k) {
@@ -221,19 +242,51 @@ void drawThumbnail(int x, int y, int w, int h, S &pixels) {
   double ratio = double(w) / h;
   fitArt(g, tile, thumbW, thumbH, x, y, w, h, ratio < 1.85 || ratio > 2.15);
 }
-// The Master Prompter mark: a console window with a prompt and cursor, drawn rather than shipped.
-void prompterIcon(int x, int y, int s) {
-  box(x, y, s, s, accent, 2);
-  box(x + 2, y + 2, s - 4, s - 4, bg, 1);
-  box(x + 2, y + 2, s - 4, max(3, s / 7), mix(bg, accent, 3), 1);
-  Graphics g(dc);
-  g.SetSmoothingMode(SmoothingModeAntiAlias);
-  Pen pen(color(accent), max(2.f, s / 14.f));
-  pen.SetLineJoin(LineJoinMiter);
-  float u = s / 12.f;
-  PointF chevron[] = {{x + 3 * u, y + 5 * u}, {x + 5.4f * u, y + 7 * u}, {x + 3 * u, y + 9 * u}};
-  g.DrawLines(&pen, chevron, 3);
-  box(int(x + 6.4f * u), int(y + 8.4f * u), int(3.2f * u), max(2, int(u * .8f)), mint, 0);
+// Theme marks: a small console window with a glyph that matches the theme's name. Drawn, not shipped as files.
+void themeIcon(int theme,int x,int y,int s){
+ box(x,y,s,s,accent,2);box(x+2,y+2,s-4,s-4,bg,1);
+ box(x+2,y+2,s-4,max(3,s/7),mix(bg,accent,3),1);
+ Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+ float u=s/12.f,w=max(2.f,s/14.f);
+ Pen pen(color(accent),w);pen.SetLineJoin(LineJoinMiter);
+ SolidBrush fill(color(accent)),hole(color(bg)),hi(color(mint));
+ if(theme==1){
+  // Root: the superuser prompt #, with a cursor.
+  g.DrawLine(&pen,x+4.3f*u,y+9.6f*u,x+5.1f*u,y+3.6f*u);g.DrawLine(&pen,x+6.5f*u,y+9.6f*u,x+7.3f*u,y+3.6f*u);
+  g.DrawLine(&pen,x+3.2f*u,y+5.5f*u,x+8.4f*u,y+5.5f*u);g.DrawLine(&pen,x+3.f*u,y+7.7f*u,x+8.2f*u,y+7.7f*u);
+  box(int(x+8.6f*u),int(y+8.6f*u),int(1.8f*u),max(2,int(u*.8f)),mint,0);
+ }else if(theme==2){
+  // Cipher: a padlock with a keyhole.
+  Pen shackle(color(accent),w);g.DrawArc(&shackle,x+4.1f*u,y+3.f*u,3.8f*u,4.4f*u,180.f,180.f);
+  g.DrawLine(&shackle,x+4.1f*u,y+5.2f*u,x+4.1f*u,y+6.3f*u);g.DrawLine(&shackle,x+7.9f*u,y+5.2f*u,x+7.9f*u,y+6.3f*u);
+  g.FillRectangle(&fill,x+3.1f*u,y+6.1f*u,5.8f*u,4.3f*u);
+  g.FillEllipse(&hole,x+5.35f*u,y+6.9f*u,1.3f*u,1.3f*u);g.FillRectangle(&hole,x+5.7f*u,y+7.8f*u,.6f*u,1.6f*u);
+  g.FillRectangle(&hi,x+8.9f*u,y+9.6f*u,1.4f*u,.8f*u);
+ }else if(theme==3){
+  // Daemon: a gear always running in the background.
+  float cx=x+6.f*u,cy=y+6.9f*u,ro=3.7f*u,ri=2.7f*u;PointF p[32];
+  for(int k=0;k<8;k++){
+   double c=k*3.14159265/4,a=.2,b=.13;
+   p[k*4]={float(cx+ri*cos(c-a)),float(cy+ri*sin(c-a))};p[k*4+1]={float(cx+ro*cos(c-b)),float(cy+ro*sin(c-b))};
+   p[k*4+2]={float(cx+ro*cos(c+b)),float(cy+ro*sin(c+b))};p[k*4+3]={float(cx+ri*cos(c+a)),float(cy+ri*sin(c+a))};
+  }
+  g.FillPolygon(&fill,p,32);g.FillEllipse(&hole,cx-1.3f*u,cy-1.3f*u,2.6f*u,2.6f*u);g.FillEllipse(&hi,cx-.6f*u,cy-.6f*u,1.2f*u,1.2f*u);
+ }else if(theme==4){
+  // Kernel: a processor chip with pins and a lit core.
+  float cx=x+6.f*u,cy=y+6.9f*u,h=2.3f*u;
+  for(int k=-1;k<=1;k++){
+   float o=k*1.4f*u-.3f*u,l=1.1f*u,t=.6f*u;
+   g.FillRectangle(&fill,cx+o,cy-h-l,t,l);g.FillRectangle(&fill,cx+o,cy+h,t,l);
+   g.FillRectangle(&fill,cx-h-l,cy+o,l,t);g.FillRectangle(&fill,cx+h,cy+o,l,t);
+  }
+  g.FillRectangle(&fill,cx-h,cy-h,2*h,2*h);g.FillRectangle(&hole,cx-h+.7f*u,cy-h+.7f*u,2*h-1.4f*u,2*h-1.4f*u);
+  g.FillRectangle(&hi,cx-.8f*u,cy-.8f*u,1.6f*u,1.6f*u);
+ }else{
+  // Master Prompter: a prompt chevron and cursor.
+  PointF chevron[]={{x+3*u,y+5*u},{x+5.4f*u,y+7*u},{x+3*u,y+9*u}};
+  g.DrawLines(&pen,chevron,3);
+  box(int(x+6.4f*u),int(y+8.4f*u),int(3.2f*u),max(2,int(u*.8f)),mint,0);
+ }
 }
 void scanlines() {
   // Faint horizontal rules, about 5% toward the text color.
@@ -263,7 +316,7 @@ COLORREF statusColor(char p) {
 }
 void logo(int x, int y) {
   if (prompter()) {
-    prompterIcon(x, y, 36);
+    themeIcon(themeIndex, x, y, 36);
     return;
   }
   static auto bird =
