@@ -11,7 +11,7 @@ int main(int argc, char **argv) {
   string mode = argv[1];
   HWND h = nullptr;
   for (int i = 0; !h && i < 160; i++) {
-    h = FindWindowA("Chirp Circle", "Chirp Circle   /   0.2.0 Beta");
+    h = FindWindowA("Chirp Circle", "Chirp Circle   /   0.2.1 Beta");
     Sleep(100);
   }
   if (!h)
@@ -47,19 +47,19 @@ int main(int argc, char **argv) {
     return d;
   };
   if (mode == "host") {
-    edit(245, "Robin");
+    edit(276, "Robin");
     CreateDirectoryW(L"C:\\Shared", nullptr);
-    click(510, 519);
-    edit(337, "C:\\Shared");
-    PostMessage(h, WM_LBUTTONUP, 0, MAKELPARAM(530, 430));
+    click(540, 499);
+    edit(352, "C:\\Shared");
+    PostMessage(h, WM_LBUTTONUP, 0, MAKELPARAM(620, 423));
     HWND d = dialog("Host this Circle");
     PostMessage(d, WM_COMMAND, IDYES, 0);
     Sleep(1400);
   }
   if (mode == "copy") {
-    click(90, 198);
+    click(117, 196);
     edit(145, "127.0.0.1");
-    click(640, 159);
+    click(690, 161);
     if (!OpenClipboard(h))
       return 5;
     auto mem = GetClipboardData(CF_TEXT);
@@ -77,34 +77,36 @@ int main(int argc, char **argv) {
       return 8;
     string code;
     ifstream(argv[2]) >> code;
-    edit(245, "Lark");
-    edit(337, code);
-    click(450, 430);
+    edit(276, "Lark");
+    edit(352, code);
+    click(540, 423);
     Sleep(1600);
   }
   if (mode == "circle")
-    click(90, 198);
+    click(117, 196);
   if (mode == "all") {
-    click(90, 147);
-    click(487, 134);
+    click(117, 108);
+    click(327, 135);
   }
   if (mode == "send") {
-    click(90, 147);
-    click(487, 134);
-    click(437, 296);
+    click(117, 108);
+    click(327, 135);
+    SendMessage(h, WM_MOUSEMOVE, 0, MAKELPARAM(440, 190)); // Send appears on hover
+    Sleep(300);
+    click(445, 190);
   }
   if (mode == "uploads") {
-    click(90, 198);
+    click(117, 196);
     click(970, 161);
   }
   if (mode == "rotate") {
-    click(90, 198);
-    PostMessage(h, WM_LBUTTONUP, 0, MAKELPARAM(777, 161));
+    click(117, 196);
+    PostMessage(h, WM_LBUTTONUP, 0, MAKELPARAM(834, 161));
     PostMessage(dialog("Chirp Circle"), WM_COMMAND, IDYES, 0);
   }
   if (mode == "remove") {
-    click(90, 198);
-    PostMessage(h, WM_LBUTTONUP, 0, MAKELPARAM(968, 224));
+    click(117, 196);
+    PostMessage(h, WM_LBUTTONUP, 0, MAKELPARAM(978, 224));
     PostMessage(dialog("Chirp Circle"), WM_COMMAND, IDYES, 0);
   }
   if (mode == "check") {
@@ -114,8 +116,8 @@ int main(int argc, char **argv) {
     puts("PING RECEIVED");
   }
   if (mode == "gif") {
-    click(90, 147);
-    click(940, 551);
+    click(117, 108);
+    click(964, 554);
     Sleep(1800);
   }
   if (mode == "quit") {

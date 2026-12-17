@@ -1,12 +1,15 @@
 namespace fs = std::filesystem;
 extern "C" int decode(const void *, size_t, double, double, void *);
-S makeClip(const S &input, double start, double length) {
+extern "C" int analyze(const void *, size_t, unsigned char *, unsigned *);
+// Shared clips are at most 10 seconds. Range previews in Add sound may be up to 60 seconds and
+// never leave this PC.
+S makeClip(const S &input, double start, double length, int limit = 10) {
   if (input.empty() || input.size() > 64000000 ||
-      !(start >= 0 && start <= 86400 && length > 0 && length <= 10))
+      !(start >= 0 && start <= 86400 && length > 0 && length <= limit))
     return {};
-  S wav(882044, 0);
+  S wav(44 + 88200 * limit, 0);
   int n = decode(input.data(), input.size(), start, length, wav.data() + 44);
-  if (n <= 0 || n > 882000)
+  if (n <= 0 || n > 88200 * limit)
     return {};
   memcpy(wav.data(), "RIFF", 4);
   memcpy(wav.data() + 8, "WAVEfmt ", 8);
@@ -23,6 +26,17 @@ S makeClip(const S &input, double start, double length) {
   le(40, n);
   wav.resize(44 + n);
   return wav;
+}
+// Sample count at 8 kHz followed by 1024 peaks, the format the Add sound view reads.
+S waveform(const S &input) {
+  if (input.empty() || input.size() > 64000000)
+    return {};
+  S out(1028, 0);
+  unsigned samples = 0;
+  if (!analyze(input.data(), input.size(), (unsigned char *)out.data() + 4, &samples))
+    return {};
+  memcpy(out.data(), &samples, 4);
+  return out;
 }
 bool gifOK(const S &b) {
   if (b.size() < 14 || b.size() > 8000000 || (b.compare(0, 6, "GIF89a") && b.compare(0, 6, "GIF87a")))
@@ -97,6 +111,7 @@ struct Library {
   map<fs::path, FileInfo> known;
   map<S, fs::path> gifs;
   set<S> sounds;
+  map<S, fs::path> paths;
   S catalog, manifest, version;
 };
 Library library;
@@ -126,6 +141,52 @@ S creditFor(const S &id) {
   lock_guard<mutex> lock(creditLock);
   auto it = credits.find(id);
   return it == credits.end() ? "" : it->second;
+}
+// Host only: a hash of each uploader's private edit code, so they can rename their own sound.
+// Artwork is kept as raw 320 x 160 pixels in Artwork beside the settings, never in the shared folder.
+map<S, S> editHashes, artHashes;
+constexpr size_t artBytes = 320 * 160 * 3;
+fs::path artFile(const S &id) {
+  return fs::path(dir) / L"Artwork" / wide(id + ".bgr");
+}
+void loadEdits() {
+  lock_guard<mutex> lock(creditLock);
+  ifstream f(fs::path(dir + L"edits.txt"));
+  S id, hash;
+  while (f >> id >> hash && editHashes.size() < 2000)
+    if (id.size() == 64 && hash.size() == 64)
+      editHashes[id] = hash;
+}
+void saveEdit(const S &id, S token) {
+  lock_guard<mutex> lock(creditLock);
+  if (editHashes.count(id))
+    return;
+  editHashes[id] = sha256(token);
+  ofstream f(fs::path(dir + L"edits.txt"), ios::app | ios::binary);
+  f << id << " " << editHashes[id] << "\n";
+}
+bool mayEdit(const S &id, S token) {
+  lock_guard<mutex> lock(creditLock);
+  auto it = editHashes.find(id);
+  return it != editHashes.end() && token.size() == 64 && sha256(token) == it->second;
+}
+S artFor(const S &id) {
+  {
+    lock_guard<mutex> lock(creditLock);
+    auto it = artHashes.find(id);
+    if (it != artHashes.end())
+      return it->second;
+  }
+  S pixels = readfile(artFile(id).wstring()), hash = pixels.size() == artBytes ? sha256(pixels) : "";
+  lock_guard<mutex> lock(creditLock);
+  return artHashes[id] = hash;
+}
+// Folder names carry the first eight characters of the id. The list shows the name alone.
+S listTitle(const fs::path &p, const S &id) {
+  W stem = p.stem().wstring();
+  if (stem.size() > 9 && stem[stem.size() - 9] == L'-' && narrow(stem.substr(stem.size() - 8)) == id.substr(0, 8))
+    stem.resize(stem.size() - 9);
+  return displayLabel(stem);
 }
 atomic<bool> rescan{true};
 bool setupRoot() {
@@ -185,18 +246,27 @@ void scanLibrary() {
     CharLowerBuffW(e.data(), e.size());
     return e;
   };
+  // Newest first, like the sound library lists them. Lines other than S are skipped by 0.1.0.
+  vector<pair<fs::file_time_type, fs::path>> found;
   for (auto &p : children(root / L"Sounds")) {
+    W e = ext(p);
+    error_code ec;
+    if (e == L".wav" || e == L".mp3" || e == L".ogg")
+      found.push_back({fs::last_write_time(p, ec), p});
+  }
+  sort(found.begin(), found.end(), [](auto &a, auto &b) { return a.first > b.first; });
+  for (auto &[when, p] : found) {
     if (next.sounds.size() >= 250)
       break;
-    W e = ext(p);
-    if (e != L".wav" && e != L".mp3" && e != L".ogg")
-      continue;
     S id = index(p, false);
     if (!id.empty() && next.sounds.insert(id).second) {
-      next.manifest += "S " + id + " " + displayLabel(p.stem().wstring()) + "\n";
-      S by = creditFor(id);
+      next.manifest += "S " + id + " " + listTitle(p, id) + "\n";
+      S by = creditFor(id), art = artFor(id);
       if (!by.empty())
-        next.manifest += "B " + id + " " + by + "\n"; // 0.1.0 clients skip this line
+        next.manifest += "N " + id + "\nB " + id + " " + by + "\n"; // shared through the app
+      if (!art.empty())
+        next.manifest += "T " + id + " " + art + "\n";
+      next.paths[id] = p;
     }
   }
   auto add = [&](fs::path p, W group) {
@@ -230,12 +300,26 @@ void scanLibrary() {
   lock_guard<mutex> lock(libLock);
   library = move(next);
 }
-Response mediaRoute(S route, const S &data, bool canUpload, S by = "") {
+// Names a sound may use: letters, numbers, spaces, dots, dashes and underscores, up to 28.
+S cleanTitle(const S &name) {
+  if (name.empty() || name.size() > 28 || name.front() == ' ' || name.back() == ' ' ||
+      name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._-") != S::npos ||
+      name.find("..") != S::npos)
+    return {};
+  return name;
+}
+Response mediaRoute(S route, const S &data, bool canUpload, S by = "", bool owner = false) {
   lock_guard<mutex> lock(libLock);
   if (route == "catalog")
     return {library.catalog, {}};
   if (route.rfind("file/", 0) == 0 && library.sounds.count(route.substr(5)))
     return {readfile(path(route.substr(5))), {}};
+  if (route.rfind("thumbnail/", 0) == 0 && library.sounds.count(route.substr(10))) {
+    S pixels = readfile(artFile(route.substr(10)).wstring());
+    if (pixels.size() == artBytes)
+      return {move(pixels), {}};
+    return {{}, "No artwork"};
+  }
   if (route.rfind("gif/", 0) == 0) {
     S id = route.substr(4);
     auto it = library.gifs.find(id);
@@ -249,16 +333,56 @@ Response mediaRoute(S route, const S &data, bool canUpload, S by = "") {
       }
     }
   }
+  // Renaming keeps the sound and its id. The host or the member who shared it may rename it.
+  if (route.rfind("rename/", 0) == 0) {
+    S id = route.substr(7), token, name;
+    istringstream in(data);
+    getline(in, token);
+    getline(in, name);
+    auto it = library.paths.find(id);
+    if (it == library.paths.end())
+      return {{}, "Sound unavailable"};
+    if (!owner && !mayEdit(id, token))
+      return {{}, "Only the member who shared this sound can rename it"};
+    if (cleanTitle(name).empty())
+      return {{}, "Invalid name"};
+    auto target = it->second.parent_path() / wide(name + "-" + id.substr(0, 8) + it->second.extension().string());
+    error_code ec;
+    if (target != it->second && (fs::exists(target) || (fs::rename(it->second, target, ec), ec)))
+      return {{}, "Cannot rename this file"};
+    rescan = true;
+    return {id, {}};
+  }
   if (!canUpload)
     return {{}, "Uploads disabled by host"};
   if (!setupRoot())
     return {{}, "Shared folder unavailable"};
-  bool gif = route == "importgif";
-  if (!gif && route.rfind("upload/", 0) != 0)
+  bool gif = route == "importgif", publish = route == "publish/art/" || route == "publish/-/";
+  if (!gif && !publish && route.rfind("upload/", 0) != 0)
     return {{}, "Item unavailable"};
   if (gif && !gifOK(data))
     return {{}, "Invalid GIF or too many pixels"};
-  S b = gif ? data : makeClip(data, 0, 10);
+  // publish: edit code, name, optional artwork, then the clip. upload/ is the 0.1.0 form.
+  S token, title, pixels, audio;
+  if (publish) {
+    auto a = data.find('\n'), b = a == S::npos ? S::npos : data.find('\n', a + 1);
+    if (b == S::npos || a != 64 || data.substr(0, 64).find_first_not_of("0123456789abcdef") != S::npos)
+      return {{}, "Invalid upload"};
+    token = data.substr(0, 64);
+    title = cleanTitle(data.substr(a + 1, b - a - 1));
+    size_t at = b + 1;
+    if (route == "publish/art/") {
+      if (data.size() < at + artBytes)
+        return {{}, "Invalid sound thumbnail"};
+      pixels = data.substr(at, artBytes);
+      at += artBytes;
+    }
+    audio = data.substr(at);
+    if (title.empty())
+      return {{}, "Invalid name"};
+  } else if (!gif)
+    title = safe(wide(route.substr(7))).substr(0, 28);
+  S b = gif ? data : makeClip(publish ? audio : data, 0, 10);
   if (b.empty())
     return {{}, "Invalid clip"};
   S id = sha256(b);
@@ -266,14 +390,24 @@ Response mediaRoute(S route, const S &data, bool canUpload, S by = "") {
     return {id, {}};
   if ((gif && library.gifs.size() >= 1500) || (!gif && library.sounds.size() >= 250))
     return {{}, "Library full"};
-  S title = gif ? "" : safe(wide(route.substr(7))).substr(0, 28);
   auto p =
       gif ? root / L"GIFs" / L"Uploaded" / wide(id + ".gif")
           : root / L"Sounds" / wide((title.empty() ? "Clip" : title) + "-" + id.substr(0, 8) + ".wav");
   if (!saveNew(p, b))
     return {{}, "Cannot save item"};
-  if (!gif)
+  if (!gif) {
     credit(id, by);
+    if (publish)
+      saveEdit(id, token);
+    if (!pixels.empty() && ensure(fs::path(dir) / L"Artwork")) {
+      error_code ec;
+      fs::remove(artFile(id), ec);
+      if (saveNew(artFile(id), pixels)) {
+        lock_guard<mutex> guard(creditLock);
+        artHashes.erase(id);
+      }
+    }
+  }
   rescan = true;
   return {id, {}};
 }

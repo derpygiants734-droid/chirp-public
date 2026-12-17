@@ -103,8 +103,9 @@ Response serve(S peer, S token, S route, const S &data, S ip) {
       lock_guard<mutex> lock(memberLock);
       by = owner ? narrow(get(L"name")) : members.count(peer) ? members[peer].name : "";
     }
-    auto result = mediaRoute(route, data, allow, by);
-    if (result.error.empty() && (route == "importgif" || route.rfind("upload/", 0) == 0))
+    auto result = mediaRoute(route, data, allow, by, owner);
+    if (result.error.empty() && (route == "importgif" || route.rfind("upload/", 0) == 0 ||
+                                 route.rfind("publish/", 0) == 0 || route.rfind("rename/", 0) == 0))
       scanLibrary();
     return result;
   }
@@ -230,12 +231,24 @@ bool startService() {
   return true;
 }
 atomic<ULONG> resolved{0};
+// Add sound works on this PC: the waveform, the range and the final clip are decoded here.
+bool localRoute(const S &route) {
+  return route == "waveform" || route.rfind("preview/audio/", 0) == 0 ||
+         route.rfind("listen/audio/", 0) == 0;
+}
 Response request(S host, S token, S route, S data = "") {
   try {
-    if (route.rfind("preview/audio/", 0) == 0) {
+    if (route == "waveform") {
+      S peaks = waveform(data);
+      if (peaks.empty())
+        return {{}, "Could not read this audio"};
+      return {move(peaks), {}};
+    }
+    if (localRoute(route)) {
+      bool range = route[0] == 'l';
       double start = 0, length = 0;
-      if (sscanf(route.c_str(), "preview/audio/%lf/%lf", &start, &length) == 2) {
-        auto wav = makeClip(data, start, length);
+      if (sscanf(route.c_str() + (range ? 13 : 14), "%lf/%lf", &start, &length) == 2) {
+        auto wav = makeClip(data, start, length, range ? 60 : 10);
         if (!wav.empty())
           return {move(wav), {}};
       }

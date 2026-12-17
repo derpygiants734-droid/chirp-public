@@ -148,7 +148,7 @@ void discover(vector<Item> &entries) {
       ++i;
   refresh();
 }
-void ping(S clip) {
+void sendSelection(S clip, S gif, W message) {
   if (GetTickCount64() - lastSent < 2000) {
     status = "Wait two seconds";
     return;
@@ -156,15 +156,18 @@ void ping(S clip) {
   int n = 0;
   for (auto p : people)
     if (p.state == 'O' && !excluded.count(p.code)) {
-      direct(peers[p.code], "PLAY",
-             clip + " " + (selectedGif.empty() ? "-" : selectedGif) + " " + narrow(field(4)));
+      direct(peers[p.code], "PLAY", clip + " " + (gif.empty() ? "-" : gif) + " " + narrow(message));
       n++;
     }
   status = n ? "Ping sent to " + to_string(n) : "Select an online friend";
   if (n) {
     lastSent = GetTickCount64();
+    usedSound(clip);
     play(clip); // the sender hears what they sent
   }
+}
+void ping(S clip) {
+  sendSelection(clip, selectedGif, field(4));
 }
 void setPresence(char presence) {
   myPresence = presence;
@@ -242,7 +245,8 @@ void receive() {
       }
       continue;
     }
-    if (kind != "PLAY" || now - p.lastPing < 1900 || fullscreen())
+    // In a fullscreen app the sound still plays. Only the popup waits.
+    if (kind != "PLAY" || now - p.lastPing < 1900)
       continue;
     S code, msg, animation;
     input >> code >> animation;
@@ -253,6 +257,7 @@ void receive() {
         senderName = wide(p.name);
         soundTitle = wide(t.label);
         pingText = wide(msg.substr(0, 36));
+        rememberPing(p.name, code, t.label, pingText, animation == "-" ? "" : animation);
         receivePing(code, wide(p.name + "  /  " + t.label + "  " + msg.substr(0, 36)), animation, c);
         break;
       }

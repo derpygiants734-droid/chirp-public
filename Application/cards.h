@@ -38,11 +38,15 @@ struct Card {
   void loaded(const S &hash) {
     if (hash != incomingGif || !cardWithGif || pingMovie)
       return;
-    pingMovie = make_unique<Movie>(hash);
+    pingMovie = openMovie(hash);
+    // Give a GIF that arrives late its own viewing time.
+    if (!pingMovie)
+      return;
     barStart = barLeft;
     began = nowMs();
     pauseStart = 0;
-    duration = 5200;
+    paused = 0;
+    duration = max(duration, 5200u);
     InvalidateRect(popup, nullptr, FALSE);
   }
   int cardWidth, cardHeight, cardX, cardY;
@@ -107,8 +111,9 @@ struct Card {
     }
     down = hover = -1;
     cardWithGif = !compact && validGif(incomingGif);
-    if (cardWithGif && filesystem::exists(gifFile(incomingGif)))
-      pingMovie = make_unique<Movie>(incomingGif);
+    pingMovie.reset();
+    if (cardWithGif && !(pingMovie = openMovie(incomingGif)))
+      ensureGif(incomingGif);
     RECT r = cardArea();
     BOOL animate = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
@@ -183,8 +188,9 @@ struct Card {
       pingMovie->render(dc, 10, 10, 328, 205);
     } else if (cardWithGif) {
       art(10, 10, 328, 205, 0);
-      box(100, 95, 148, 36, side);
-      label(100, 103, 148, L"Loading GIF...", 15, ink, true, true);
+      bool failed = gifFailed.count(incomingGif) && !gifLoading.count(incomingGif);
+      box(90, 95, 168, 36, side);
+      label(90, 103, 168, failed ? L"GIF unavailable" : L"Loading GIF...", 15, ink, true, true);
     }
     logo(16, y + 4);
     label(65, y, cardWidth - 113, senderName, 18, mint, true);
@@ -192,7 +198,7 @@ struct Card {
     label(cardWidth - 36, y, 28, L"\u00d7", 21, dim);
     if (!pingText.empty()) {
       RECT rect{17, y + 51, cardWidth - 15, y + 99};
-      auto f = CreateFontW(-17, 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+      auto f = CreateFontW(prompter() ? -15 : -17, 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
                            uiFace());
       auto old = SelectObject(dc, f);
       SetTextColor(dc, ink);

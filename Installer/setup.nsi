@@ -3,7 +3,7 @@ Unicode true
 !include "FileFunc.nsh"
 !include "Sections.nsh"
 Name "Chirp Circle"
-OutFile "../Builds/Chirp-Setup-v0.2.0.exe"
+OutFile "../Builds/Chirp-Setup-v0.2.1.exe"
 InstallDir "$LOCALAPPDATA\Programs\ChirpCircle"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -27,7 +27,7 @@ File "..\Application\LICENSES.txt"
 WriteUninstaller "$INSTDIR\Uninstall.exe"
 CreateShortcut "$SMPROGRAMS\Chirp Circle.lnk" "$INSTDIR\ChirpCircle.exe"
 WriteRegStr HKCU "${reg}" "DisplayName" "Chirp Circle"
-WriteRegStr HKCU "${reg}" "DisplayVersion" "0.2.0"
+WriteRegStr HKCU "${reg}" "DisplayVersion" "0.2.1"
 WriteRegStr HKCU "${reg}" "DisplayIcon" "$INSTDIR\ChirpCircle.exe"
 WriteRegStr HKCU "${reg}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

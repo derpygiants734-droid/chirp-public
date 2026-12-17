@@ -1,45 +1,55 @@
 using Action = function<void()>;
 vector<pair<RECT, Action>> hits;
 using namespace Gdiplus;
-COLORREF bg = RGB(10, 26, 31), panel = RGB(24, 51, 57), ink = RGB(244, 249, 242),
-         dim = RGB(165, 195, 192), accent = RGB(255, 199, 84), mint = RGB(96, 225, 189),
-         side = RGB(15, 37, 43);
+COLORREF bg = RGB(10, 26, 31), panel = RGB(24, 51, 57), ink = RGB(244, 249, 242), dim = RGB(165, 195, 192),
+         accent = RGB(255, 199, 84), mint = RGB(96, 225, 189), side = RGB(15, 37, 43);
+const vector<W> themeNames = {L"Lagoon", L"Midnight", L"Forest", L"Ember", L"Orchid", L"Glacier", L"Master Prompter"};
 // Master Prompter: a console-style redesign drawn entirely in code with Consolas, which ships with
 // Windows. It adds no image or font files to the package.
 bool prompter() {
-  return themeIndex == 1;
+  return themeIndex == 6;
 }
 const wchar_t *uiFace() {
   return prompter() ? L"Consolas" : L"Segoe UI";
 }
 void applyFonts();
-COLORREF mix(COLORREF a, COLORREF b, int k) {
-  return RGB((GetRValue(a) * (10 - k) + GetRValue(b) * k) / 10,
-             (GetGValue(a) * (10 - k) + GetGValue(b) * k) / 10,
-             (GetBValue(a) * (10 - k) + GetBValue(b) * k) / 10);
+COLORREF themeColor(int theme, int slot) {
+  static constexpr unsigned dark[][4] = {
+      {0x0a1a1f, 0x0f252b, 0x183339, 0xffc754}, {0x101427, 0x171d35, 0x242d4b, 0x9db8ff},
+      {0x0e211a, 0x152f25, 0x214435, 0xb6e787}, {0x231518, 0x341f21, 0x492b2c, 0xffac73},
+      {0x1c1328, 0x2b1d3b, 0x402956, 0xe1acff}, {0x0a1b29, 0x102b3e, 0x1a4056, 0x71deff},
+      {0x05080a, 0x0a1013, 0x132026, 0x39ff9c}};
+  static constexpr unsigned day[][4] = {
+      {0xeff6f5, 0xffffff, 0xdae8e7, 0x925200}, {0xf1f3ff, 0xffffff, 0xdde4fa, 0x324da3},
+      {0xedf7ed, 0xfcfffb, 0xd5ebd9, 0x2e662a}, {0xfff2e9, 0xfffbf7, 0xf7dfd4, 0x9c401e},
+      {0xf8effe, 0xfffaff, 0xebdaf6, 0x713192}, {0xebf7fd, 0xfaffff, 0xd4eaf7, 0x085b84},
+      {0xf3efe2, 0xfbf8ee, 0xe2dccb, 0xa32a1c}};
+  auto c = (light ? day : dark)[theme][slot];
+  return RGB(c >> 16, c >> 8, c);
+}
+COLORREF accentColor(int index) {
+  COLORREF colors[] = {themeColor(themeIndex, 3), mint, light ? RGB(92, 62, 181) : RGB(183, 167, 255),
+                       light ? RGB(171, 39, 76) : RGB(255, 152, 164)};
+  return colors[index];
 }
 void applyTheme() {
+  bg = themeColor(themeIndex, 0);
+  side = themeColor(themeIndex, 1);
+  panel = themeColor(themeIndex, 2);
+  ink = light ? RGB(15, 37, 43) : RGB(244, 249, 242);
+  dim = light ? RGB(67, 87, 100) : RGB(175, 193, 202);
+  mint = light ? RGB(0, 112, 91) : RGB(96, 225, 189);
   if (prompter()) {
-    bg = light ? RGB(243, 239, 226) : RGB(5, 8, 10);
-    side = light ? RGB(251, 248, 238) : RGB(10, 16, 19);
-    panel = light ? RGB(226, 220, 203) : RGB(19, 32, 38);
+    // Phosphor text on near-black (dark) or typewriter ink on paper (light); amber marks live state.
     ink = light ? RGB(24, 22, 18) : RGB(208, 255, 226);
     dim = light ? RGB(98, 90, 74) : RGB(104, 164, 132);
     mint = light ? RGB(150, 82, 0) : RGB(255, 190, 60);
-    COLORREF dark[] = {RGB(57, 255, 156), mint, RGB(183, 167, 255), RGB(255, 152, 164)};
-    COLORREF day[] = {RGB(163, 42, 28), mint, RGB(92, 62, 181), RGB(171, 39, 76)};
-    accent = light ? day[paletteIndex] : dark[paletteIndex];
-    return;
   }
-  bg = light ? RGB(239, 246, 245) : RGB(10, 26, 31);
-  side = light ? RGB(255, 255, 255) : RGB(15, 37, 43);
-  panel = light ? RGB(218, 232, 231) : RGB(24, 51, 57);
-  ink = light ? RGB(15, 37, 43) : RGB(244, 249, 242);
-  dim = light ? RGB(67, 97, 100) : RGB(165, 195, 192);
-  mint = light ? RGB(0, 112, 91) : RGB(96, 225, 189);
-  COLORREF dark[] = {RGB(255, 199, 84), mint, RGB(183, 167, 255), RGB(255, 152, 164)};
-  COLORREF day[] = {RGB(146, 82, 0), mint, RGB(92, 62, 181), RGB(171, 39, 76)};
-  accent = light ? day[paletteIndex] : dark[paletteIndex];
+  accent = accentColor(paletteIndex);
+}
+COLORREF mix(COLORREF a, COLORREF b, int k) {
+  return RGB((GetRValue(a) * (10 - k) + GetRValue(b) * k) / 10, (GetGValue(a) * (10 - k) + GetGValue(b) * k) / 10,
+             (GetBValue(a) * (10 - k) + GetBValue(b) * k) / 10);
 }
 HDC dc;
 POINT cursor{-1, -1};
@@ -65,16 +75,14 @@ void box(int x, int y, int w, int h, COLORREF c, int r = 9) {
   p.CloseFigure();
   g.FillPath(&b, &p);
 }
-void label(int x, int y, int w, W s, int size = 16, COLORREF col = ink, bool bold = false,
-           bool center = false) {
+void label(int x, int y, int w, W s, int size = 16, COLORREF col = ink, bool bold = false, bool center = false) {
   int px = prompter() ? max(10, size * 9 / 10) : size; // Consolas runs wider than Segoe UI
   HFONT f = CreateFontW(-px, 0, 0, 0, bold || size >= 21 ? 700 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                         CLEARTYPE_QUALITY, 0, uiFace());
   auto old = SelectObject(dc, f);
   SetTextColor(dc, col);
   RECT r{x, y, x + w, y + size + 12};
-  DrawTextW(dc, s.c_str(), -1, &r,
-            DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (center ? DT_CENTER : 0));
+  DrawTextW(dc, s.c_str(), -1, &r, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | (center ? DT_CENTER : 0));
   SelectObject(dc, old);
   DeleteObject(f);
 }
@@ -82,7 +90,7 @@ void btn(int x, int y, int w, W s, Action f, bool active = false) {
   RECT r{x, y, x + w, y + 38};
   bool hover = PtInRect(&r, cursor);
   if (prompter()) {
-    // Outlined console keys; active keys are solid.
+    // Outlined console keys; active keys are solid phosphor.
     box(x, y, w, 38, active ? (hover ? mint : accent) : hover ? accent : mix(panel, ink, 3));
     if (!active)
       box(x + 1, y + 1, w - 2, 36, hover ? mix(panel, accent, 1) : panel);
@@ -90,20 +98,31 @@ void btn(int x, int y, int w, W s, Action f, bool active = false) {
     hits.push_back({r, f});
     return;
   }
-  box(x, y, w, 38,
-      active  ? (hover ? mint : accent)
-      : light ? (hover ? RGB(186, 216, 214) : RGB(205, 224, 222))
-              : (hover ? RGB(53, 92, 98) : RGB(35, 66, 73)));
+  box(x, y, w, 38, active ? (hover ? mint : accent) : mix(panel, ink, hover ? 2 : 1));
   label(x + 3, y + 9, w - 6, s, 15, active ? bg : ink, true, true);
   hits.push_back({r, f});
+}
+// Choose who hears your pings.
+void pingSwitch(int x, int y, S code) {
+  RECT r{x, y, x + 46, y + 32};
+  bool on = !excluded.count(code);
+  if (PtInRect(&r, cursor))
+    box(x, y, 46, 32, panel, 12);
+  box(x + 4, y + 6, 38, 20, on ? mint : dim, 10);
+  box(x + (on ? 25 : 7), y + 9, 14, 14, bg, 7);
+  hits.push_back({r, [code] {
+                    if (!excluded.erase(code))
+                      excluded.insert(code);
+                  }});
 }
 void art(int x, int y, int w, int h, int i) {
   COLORREF palette[] = {RGB(255, 204, 90),  RGB(87, 235, 181),  RGB(255, 137, 106),
                         RGB(100, 198, 244), RGB(215, 235, 122), RGB(253, 158, 181)};
-  auto hue = prompter() ? mix(accent, palette[i % 6], 3) : palette[i % 6];
+  auto hue = palette[i % 6];
+  if (prompter())
+    hue = mix(accent, palette[i % 6], 3);
   box(x, y, w, h,
-      prompter() ? mix(bg, hue, 1)
-                 : RGB(GetRValue(hue) / 6 + 12, GetGValue(hue) / 6 + 26, GetBValue(hue) / 6 + 32),
+      prompter() ? mix(bg, hue, 1) : RGB(GetRValue(hue) / 6 + 12, GetGValue(hue) / 6 + 26, GetBValue(hue) / 6 + 32),
       13);
   Graphics g(dc);
   g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -112,8 +131,8 @@ void art(int x, int y, int w, int h, int i) {
     double t = (j + .5) / bars;
     double phase = t * 6.283185;
     double ripple = abs(sin(phase * (2.1 + .23 * i) + .91 * i + .4 * sin(phase * 3)));
-    double value = .08 + (.28 + .64 * ripple) * (.65 + .35 * cos(phase * (1.7 + i * .14) + i)) *
-                             pow(sin(t * 3.14159), .52);
+    double value =
+        .08 + (.28 + .64 * ripple) * (.65 + .35 * cos(phase * (1.7 + i * .14) + i)) * pow(sin(t * 3.14159), .52);
     float length = float(value * h * .84);
     Pen pen(color(hue, 150 + int(105 * ripple)), 3.1f);
     pen.SetStartCap(prompter() ? LineCapFlat : LineCapRound);
@@ -121,6 +140,86 @@ void art(int x, int y, int w, int h, int i) {
     float px = float(x + 5 + t * (w - 10));
     g.DrawLine(&pen, px, float(y + h * .5 - length * .5), px, float(y + h * .5 + length * .5));
   }
+}
+// Share only normalized pixels. Image metadata and the original stay local.
+// The whole picture is kept: it is scaled to fit and the spare area is filled with a
+// softened, darkened copy of the same picture instead of cropping the edges away.
+void fitArt(Graphics &g, Image &image, int iw, int ih, int x, int y, int w, int h, bool backdrop) {
+  if (iw <= 0 || ih <= 0 || w <= 0 || h <= 0)
+    return;
+  if (backdrop) {
+    double cover = max(double(w) / iw, double(h) / ih);
+    int bw = max(1, int(iw * cover + .5)), bh = max(1, int(ih * cover + .5));
+    // Downscale then upscale for a cheap blur.
+    int sw = max(1, bw / 12), sh = max(1, bh / 12);
+    Bitmap small(sw, sh, PixelFormat24bppRGB);
+    {
+      Graphics sg(&small);
+      sg.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+      sg.DrawImage(&image, 0, 0, sw, sh);
+    }
+    g.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    g.DrawImage(&small, Rect(x + (w - bw) / 2, y + (h - bh) / 2, bw, bh), 0, 0, sw, sh, UnitPixel);
+    SolidBrush shade(Color(120, 0, 0, 0));
+    g.FillRectangle(&shade, x, y, w, h);
+  }
+  double fit = min(double(w) / iw, double(h) / ih);
+  int fw = max(1, int(iw * fit + .5)), fh = max(1, int(ih * fit + .5));
+  g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+  g.SetPixelOffsetMode(PixelOffsetModeHalf);
+  g.DrawImage(&image, Rect(x + (w - fw) / 2, y + (h - fh) / 2, fw, fh), 0, 0, iw, ih, UnitPixel);
+}
+bool loadThumbnail(const W &file) {
+  error_code ec;
+  if (filesystem::file_size(file, ec) > 16000000 || ec)
+    return false;
+  Bitmap image(file.c_str());
+  if (image.GetLastStatus() != Ok)
+    return false;
+  int w = image.GetWidth(), h = image.GetHeight();
+  if (w <= 0 || h <= 0 || 1LL * w * h > 32000000)
+    return false;
+  S pixels(thumbBytes, 0);
+  Bitmap tile(thumbW, thumbH, thumbW * 3, PixelFormat24bppRGB, (BYTE *)pixels.data());
+  {
+    Graphics g(&tile);
+    g.Clear(color(panel));
+    fitArt(g, image, w, h, 0, 0, thumbW, thumbH, true);
+    g.Flush(FlushIntentionSync);
+  }
+  if (tile.GetLastStatus() != Ok)
+    return false;
+  thumbnail = move(pixels);
+  return true;
+}
+void pickThumbnail() {
+  wchar_t file[1024] = {};
+  OPENFILENAMEW o{sizeof o};
+  o.hwndOwner = app;
+  o.lpstrFile = file;
+  o.nMaxFile = 1024;
+  o.lpstrFilter = L"Picture (PNG, JPEG, GIF, BMP)\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0";
+  o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+  if (GetOpenFileNameW(&o) && !loadThumbnail(file))
+    status = "Choose a valid picture up to 16 MB and 32 megapixels";
+}
+// Show the whole thumbnail inside any tile shape. Extra space gets a dimmed fill of the art.
+void drawThumbnail(int x, int y, int w, int h, S &pixels) {
+  if (pixels.size() != size_t(thumbBytes) || w <= 0 || h <= 0)
+    return;
+  Bitmap tile(thumbW, thumbH, thumbW * 3, PixelFormat24bppRGB, (BYTE *)pixels.data());
+  Graphics g(dc);
+  GraphicsPath clip;
+  int d = min({18, w, h});
+  clip.AddArc(x, y, d, d, 180, 90);
+  clip.AddArc(x + w - d, y, d, d, 270, 90);
+  clip.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+  clip.AddArc(x, y + h - d, d, d, 90, 90);
+  clip.CloseFigure();
+  g.SetClip(&clip);
+  double ratio = double(w) / h;
+  fitArt(g, tile, thumbW, thumbH, x, y, w, h, ratio < 1.85 || ratio > 2.15);
 }
 // The Master Prompter mark: a console window with a prompt and cursor, drawn rather than shipped.
 void prompterIcon(int x, int y, int s) {
@@ -137,9 +236,10 @@ void prompterIcon(int x, int y, int s) {
   box(int(x + 6.4f * u), int(y + 8.4f * u), int(3.2f * u), max(2, int(u * .8f)), mint, 0);
 }
 void scanlines() {
+  // Faint horizontal rules, about 5% toward the text color.
   auto t = [](int a, int b) { return a + (b - a) * 5 / 100; };
-  auto brush = CreateSolidBrush(RGB(t(GetRValue(bg), GetRValue(ink)), t(GetGValue(bg), GetGValue(ink)),
-                                    t(GetBValue(bg), GetBValue(ink))));
+  auto brush = CreateSolidBrush(
+      RGB(t(GetRValue(bg), GetRValue(ink)), t(GetGValue(bg), GetGValue(ink)), t(GetBValue(bg), GetBValue(ink))));
   for (int y = 0; y < 686; y += 4) {
     RECT r{0, y, 1080, y + 1};
     FillRect(dc, &r, brush);
@@ -157,16 +257,6 @@ void lockIcon(int x, int y, COLORREF c) {
   box(x + 3, y + 14, 24, 18, c, 4);
   box(x + 13, y + 19, 4, 8, bg, 2);
 }
-int popup(vector<W> options) {
-  auto menu = CreatePopupMenu();
-  for (size_t i = 0; i < options.size(); i++)
-    AppendMenuW(menu, MF_STRING, i + 1, options[i].c_str());
-  POINT pt;
-  GetCursorPos(&pt);
-  int choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, app, nullptr);
-  DestroyMenu(menu);
-  return choice;
-}
 // Status colors stay the same in every theme: green online, amber away, red busy.
 COLORREF statusColor(char p) {
   return p == 'A' ? RGB(245, 170, 40) : p == 'B' ? RGB(235, 80, 80) : RGB(60, 200, 120);
@@ -176,20 +266,37 @@ void logo(int x, int y) {
     prompterIcon(x, y, 36);
     return;
   }
-  static auto bird = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 48,
-                                       48, LR_DEFAULTCOLOR);
+  static auto bird =
+      (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR);
   DrawIconEx(dc, x, y, bird, 36, 36, 0, nullptr, DI_NORMAL);
 }
 void showTip(bool);
+int tileSize = 1;
+bool listView = false, viewOpen = false;
+void positionMessage() {
+  if (!fields[4] || !mini)
+    return;
+  MoveWindow(fields[4], 418, 538, selectedGif.empty() ? 300 : 177, 35, TRUE);
+  MoveWindow(mini, 608, 524, 108, 64, TRUE);
+}
+void sizeAt(int x) {
+  int size = clamp((x - 684) / 58, 0, 2);
+  if (size != tileSize) {
+    tileSize = size;
+    offset = 0;
+    put(L"tileSize", to_wstring(size));
+    InvalidateRect(app, nullptr, FALSE);
+  }
+}
 void updateMini() {
   if (!mini)
     return;
-  bool show = page == 0 && !selectedGif.empty();
+  bool show = !floating && page == 0 && !selectedGif.empty();
   KillTimer(mini, 1);
   miniMovie.reset();
-  if (show && filesystem::exists(gifFile(selectedGif)))
-    miniMovie = make_unique<Movie>(selectedGif);
-  MoveWindow(fields[4], 418, 538, show ? 177 : 300, 35, TRUE);
+  if (show && !(miniMovie = openMovie(selectedGif)))
+    ensureGif(selectedGif);
+  positionMessage();
   ShowWindow(mini, show ? SW_SHOWNOACTIVATE : SW_HIDE);
   if (show) {
     SetTimer(mini, 1, 100, nullptr);
@@ -225,7 +332,7 @@ LRESULT miniProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   if (miniMovie)
     miniMovie->render(dc, 3, 3, 102, 58);
   else
-    label(6, 23, 85, L"Loading...", 13);
+    label(6, 23, 85, gifFailed.count(selectedGif) ? L"Unavailable" : L"Loading...", 13);
   box(85, 2, 21, 21, side, 10);
   label(85, 3, 21, L"\u00d7", 15, ink, true, true);
   BitBlt(dest, 0, 0, 108, 64, dc, 0, 0, SRCCOPY);
@@ -236,96 +343,332 @@ LRESULT miniProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   EndPaint(h, &ps);
   return 0;
 }
+// Pages: 0 sound library, 1 My Circle, 2 settings, 3 add or rename a sound, 4 join or create,
+// 5 sound packs, 6 ping history, 7 what's new, 8 combos, 9 name a pack or combo, 10 privacy.
 void navigate(int p) {
+  viewOpen = false;
   page = p;
+  if (p == 7)
+    put(L"releaseSeen", CHIRP_VERSION_W);
+  bool profile = p == 2 && section == 0;
+  bool visible[] = {profile || p == 4, p == 4, false, p == 1 && hostMode, p == 0, uploadDialog(), uploadDialog(),
+                    p == 3 || p == 9,  p == 0};
+  MoveWindow(fields[7], uploadDialog() ? 255 : 295, uploadDialog() ? 401 : 159, uploadDialog() ? 277 : 455, 35, TRUE);
+  if (profile || p == 4)
+    MoveWindow(fields[0], p == 4 ? 335 : 297, p == 4 ? 276 : 247, 410, 34, TRUE);
+  for (int i = 0; i < 9; i++)
+    ShowWindow(fields[i], !floating && visible[i] ? SW_SHOW : SW_HIDE);
   updateMini();
-  for (int i = 0; i < 7; i++)
-    ShowWindow(fields[i], (i == 0   ? (p == 4 || p == 2)
-                           : i == 1 ? p == 4
-                           : i == 2 ? false
-                           : i == 3 ? p == 1 && hostMode
-                           : i == 4 ? p == 0
-                                    : p == 3)
-                              ? SW_SHOW
-                              : SW_HIDE);
-  if (p == 4 || p == 2) {
-    MoveWindow(fields[0], p == 4 ? 319 : 285, p == 4 ? 245 : 163, p == 4 ? 442 : 410, 34, TRUE);
+  if ((p == 4 || profile) && !floating)
     SetFocus(fields[0]);
-  }
   InvalidateRect(app, nullptr, FALSE);
 }
+#include "collections.h"
+#include "settings_view.h"
+#include "upload_view.h"
 int hoverSound(POINT p) {
-  int x = p.x - 273, y = p.y - 165;
-  return page == 0 && x >= 0 && x < 786 && y >= 0 && y < 360 && x % 262 < 244 && y % 180 < 164
-             ? y / 180 * 3 + x / 262
-             : -1;
+  return page == 0 && !viewOpen ? Grid(tileSize, listView).index(p.x, p.y) : -1;
 }
-void draw() {
-  hits.clear();
-  box(-20, -20, 1200, 800, bg);
-  if (prompter())
-    scanlines();
-  if (page == 4) {
-    if (creating) {
-      box(245, 35, 590, 616, side, 23);
-      art(262, 52, 556, 82, 1);
-      logo(319, 153);
-      label(369, 151, 400, L"Create a Circle", 30);
-      label(319, 216, 442, L"Display name", 16, dim, true);
-      label(319, 307, 442, L"Shared folder", 16, dim, true);
-      btn(319, 409, 155, L"Browse...", chooseFolder);
-      btn(485, 409, 276, L"Start hosting", confirmFolder, true);
-      label(319, 476, 450, L"Only media in Sounds and GIFs will be shared.", 16, dim);
-      btn(319, 518, 442, L"Back to join", [] {
-        creating = false;
-        SetWindowTextW(fields[1], L"");
-        status = "Paste your Circle invite";
-      });
-      label(260, 601, 560, wide(status), 15, mint, true, true);
-      return;
-    }
-    box(245, 35, 590, 616, side, 23);
-    art(262, 52, 556, 82, 1);
-    logo(319, 153);
-    label(369, 151, 400, L"Chirp Circle", 31);
-    label(319, 216, 442, L"Display name", 16, dim, true);
-    label(319, 307, 442, L"Circle invite", 16, dim, true);
-    btn(319, 409, 442, busy ? L"Connecting..." : L"Join and sync", joinCircle, true);
-    label(319, 466, 442, L"or", 15, dim, false, true);
-    btn(319, 503, 442, L"Create a Circle", [] {
+// The host and the member who shared a sound may rename it.
+bool canRename(const Item &t) {
+  return t.code.size() == 64 && (hostMode || !get(soundKey("edit", t.code)).empty());
+}
+void soundMenu(Item t) {
+  auto menu = CreatePopupMenu();
+  W about = t.code.size() != 64 ? L"Built-in sound"
+            : t.by.empty()      ? L"Added to the shared folder"
+                                : L"Shared by " + wide(t.by);
+  AppendMenuW(menu, MF_STRING | MF_GRAYED, 9, about.c_str());
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  AppendMenuW(menu, MF_STRING, 1, pinned(t.code) ? L"Remove from favorites" : L"Add to favorites");
+  AppendMenuW(menu, MF_STRING, 3, L"Save sound combo");
+  AppendMenuW(menu, MF_STRING, 4, L"Add to or remove from pack");
+  if (canRename(t))
+    AppendMenuW(menu, MF_STRING, 2, L"Rename sound");
+  POINT pt;
+  GetCursorPos(&pt);
+  int choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, app, nullptr);
+  DestroyMenu(menu);
+  if (choice == 3)
+    nameEntry(NewCombo, -1, t.code);
+  if (choice == 4)
+    managePack(t.code);
+  if (choice == 1)
+    pinItem(t.code);
+  if (choice == 2) {
+    editing = t.code;
+    SetWindowTextW(fields[7], wide(t.label).c_str());
+    navigate(3);
+    SetFocus(fields[7]);
+    SendMessageW(fields[7], EM_SETSEL, 0, -1);
+  }
+}
+void joinView() {
+  box(260, 46, 560, 587, side, 23);
+  art(277, 63, 526, 110, 1);
+  logo(334, 196);
+  label(387, 193, 390, creating ? L"Create a Circle" : L"Join a Circle", 28);
+  label(335, 250, 410, L"Display name", 16, dim, true);
+  label(335, 326, 410, creating ? L"Shared folder" : L"Circle invite", 16, dim, true);
+  if (creating) {
+    btn(335, 404, 150, L"Browse...", chooseFolder);
+    btn(497, 404, 248, L"Start hosting", confirmFolder, true);
+    label(335, 452, 410, L"Only media in Sounds and GIFs will be shared.", 15, dim, false, true);
+    btn(335, 480, 410, L"Back to join", [] {
+      creating = false;
+      SetWindowTextW(fields[1], L"");
+      status = "Paste your Circle invite";
+    });
+    label(300, 535, 480, L"Chirp creates Sounds and GIFs inside the folder.", 15, dim, false, true);
+  } else {
+    btn(335, 404, 410, busy ? L"Connecting..." : L"Join and sync", joinCircle, true);
+    label(335, 452, 410, L"or", 15, dim, false, true);
+    btn(335, 480, 410, L"Create a Circle", [] {
       creating = true;
       SetWindowTextW(fields[1], L"");
       status = "Choose a dedicated folder";
     });
-    label(275, 559, 530, L"Hosts choose a folder and share an invite with friends.", 16, dim, false,
-          true);
-    label(266, 601, 548, wide(status), 15, mint, true, true);
+    label(300, 535, 480, L"Hosts choose a folder and share an invite with friends.", 15, dim, false, true);
+  }
+  label(280, 580, 520, wide(status), 16, mint, true, true);
+}
+void circleView() {
+  if (hostMode) {
+    label(274, 152, 140, L"Host address", 17, dim, true);
+    btn(620, 142, 140, L"Copy invite", copyInvite, true);
+    btn(770, 142, 128, L"New invite", [] { rotateInvite(); });
+    btn(908, 142, 130, uploads ? L"Uploads: On" : L"Uploads: Off", [] {
+      lock_guard<mutex> guard(memberLock);
+      uploads = !uploads;
+      put(L"uploads", uploads ? L"1" : L"0");
+    }, uploads);
+  } else
+    label(274, 152, 760, L"Choose who hears your pings and set their volume.", 17, dim);
+  if (people.empty()) {
+    art(275, 231, 762, 132, 1);
+    label(275, 398, 768, hostMode ? L"Invite your first friend" : L"Waiting for your Circle", 25);
+    label(275, 444, 760,
+          hostMode ? L"Copy your invite above. Keep Chirp running to host."
+                   : L"Chirp reconnects when your host comes online.",
+          17, dim);
+  }
+  for (int j = 0; j < 5 && first + j < (int)people.size(); j++) {
+    auto p = people[first + j];
+    int y = 208 + 60 * j;
+    char pr = peers[p.code].presence;
+    label(274, y + 7, 195, wide(p.label), 18, ink, true);
+    label(469, y + 8, 105, p.state == 'O' ? presenceName(pr) : p.state == 'R' ? L"Request" : p.state == 'P' ? L"Pending" : L"Offline",
+          16, p.state != 'O' ? dim : statusColor(pr));
+    if (p.state == 'O' || p.state == 'F') {
+      label(574, y + 10, 44, L"Ping", 15, dim, true);
+      pingSwitch(616, y + 3, p.code);
+      for (int step : {-10, 10})
+        btn(step < 0 ? 680 : 775, y, 34, step < 0 ? L"-" : L"+", [p, step] {
+          put(wide("gain" + p.code), to_wstring(clamp(gain(p.code) + step, 0, 100)));
+        });
+      label(715, y + 10, 59, to_wstring(gain(p.code)) + L"%", 15, mint, true, true);
+      btn(818, y, 96, muted.count(p.code) ? L"Unmute" : L"Mute", [p] {
+        if (!muted.erase(p.code))
+          muted.insert(p.code);
+        put(wide("mute" + p.code), muted.count(p.code) ? L"1" : L"0");
+      });
+    }
+    if (hostMode)
+      btn(924, y, 110, L"Remove", [id = peers[p.code].pub] { rotateInvite(id); });
+  }
+  btn(274, 524, 156, hostMode ? L"End Circle" : L"Leave Circle", leaveCircle);
+  if (hostMode)
+    btn(442, 524, 167, L"Open folder", [] { ShellExecuteW(app, L"open", root.c_str(), nullptr, nullptr, SW_SHOW); });
+  btn(hostMode ? 621 : 442, 524, 156, L"Sync now", [] {
+    revision.clear();
+    syncboard();
+  });
+  if (people.size() > 5) {
+    btn(840, 524, 90, L"Back", [] { first = max(0, first - 5); });
+    btn(940, 524, 90, L"Next", [] {
+      if (first + 5 < (int)people.size())
+        first += 5;
+    });
+  }
+}
+void libraryView() {
+  btn(735, 36, 158, L"+   Add sound", upload, true);
+  vector<Item> shown;
+  W query = field(8);
+  for (auto &t : clips)
+    if ((activePack >= 0 ? packs[activePack].ids.count(t.code) : !onlyPins || pinned(t.code)) &&
+        matchesClip(t, query))
+      shown.push_back(t);
+  Grid grid(tileSize, listView);
+  int count = grid.count();
+  offset = max(0, min(offset, int(shown.size()) - 1)) / count * count;
+  btn(273, 116, 103, L"All sounds", [] {
+    activePack = -1;
+    onlyPins = false;
+    offset = 0;
+  }, !onlyPins && activePack < 0);
+  btn(384, 116, 105, L"Favorites", [] {
+    activePack = -1;
+    onlyPins = true;
+    offset = 0;
+  }, onlyPins && activePack < 0);
+  if (onlyPins && activePack < 0)
+    btn(497, 116, 106, L"Combos", [] { navigate(8); });
+  else if (activePack >= 0)
+    btn(497, 116, 106, L"‹ Packs", [] { navigate(5); });
+  else
+    label(498, 126, 100, to_wstring(shown.size()) + L" sounds", 15, dim, false, true);
+  btn(611, 116, 112,
+      durationFilter < 0    ? L"Length  ▾"
+      : durationFilter == 0 ? L"< 0.5s  ▾"
+                            : L"≈ " + to_wstring(durationFilter) + L"s  ▾",
+      [] {
+        vector<W> choices = {L"Any length", L"Under 0.5s"};
+        for (int n = 1; n <= 10; n++)
+          choices.push_back(L"Nearest " + to_wstring(n) + L"s");
+        int choice = popup(choices);
+        if (choice) {
+          durationFilter = choice - 2;
+          offset = 0;
+        }
+      },
+      durationFilter >= 0);
+  btn(731, 116, 139, W(listView ? L"List" : L"Grid") + L" / " + vector<W>{L"Small", L"Medium", L"Large"}[tileSize] + L"  ▾",
+      [] { viewOpen = true; }, viewOpen);
+  if (shown.empty()) {
+    bool filtered = !query.empty() || durationFilter >= 0;
+    label(273, 262, 768, filtered ? L"No matching sounds" : activePack >= 0 ? L"This pack is empty" : L"No favorites yet",
+          24, ink, true, true);
+    if (filtered)
+      btn(555, 319, 184, L"Reset filters", [] {
+        SetWindowTextW(fields[8], L"");
+        durationFilter = -1;
+        offset = 0;
+      });
+    else
+      label(273, 314, 768, L"Open All sounds and use the ··· menu on a sound.", 17, dim, false, true);
+  }
+  if (int(shown.size()) > count) {
+    if (offset)
+      btn(879, 116, 76, L"Back", [count] { offset -= count; });
+    if (offset + count < int(shown.size()))
+      btn(965, 116, 76, L"Next", [count] { offset += count; });
+  }
+  for (int i = 0; i < count && offset + i < (int)shown.size(); i++) {
+    auto t = shown[offset + i];
+    int x = 273 + i % grid.cols * grid.width, y = 165 + i / grid.cols * grid.height, w = grid.width - 12,
+        h = grid.height - 12;
+    bool hover = hoverSound(cursor) == i;
+    box(x, y, w, h, panel, 12);
+    int aw = listView ? (h - 10) * 2 : w - 10, ah = listView ? h - 10 : h - 35;
+    if (t.art)
+      drawThumbnail(x + 5, y + 5, aw, ah, *t.art);
+    else
+      art(x + 5, y + 5, aw, ah, int(hash<S>{}(t.code) % 6));
+    if (hover) {
+      int controls = y + (listView ? (h - 38) / 2 : 5);
+      btn(x + w - 106, controls, 58, L"Send", [t] { ping(t.code); }, true);
+      btn(x + w - 44, controls, 39, L"···", [t] { soundMenu(t); });
+    }
+    if (t.recent && get(soundKey("used", t.code)).empty() && (!hover || w >= 162)) {
+      box(x + 8, y + 9, 46, 22, accent, 7);
+      label(x + 8, y + 12, 46, L"NEW", 12, bg, true, true);
+    }
+    if (listView)
+      label(x + aw + 24, y + h / 2 - 10, w - aw - 150,
+            L"▶  " + wide(t.label) +
+                (t.seconds < 0 ? W() : t.seconds == 0 ? L"    < 0.5s" : L"    ≈ " + to_wstring(t.seconds) + L"s") +
+                (t.by.empty() ? W() : L"    by " + wide(t.by)),
+            17, ink, true);
+    else
+      label(x + 8, y + h - 26, w - 16, L"▶  " + wide(t.label), tileSize == 0 ? 14 : 16, ink, true);
+    hits.push_back({{x, y, x + w, y + h}, [t] { play(t.code); }});
+  }
+  if (viewOpen) {
+    hits.clear();
+    box(572, 159, 290, 120, dim, 14);
+    box(573, 160, 288, 118, side, 13);
+    for (int i = 0; i < 2; i++)
+      btn(585 + i * 135, 172, 128, i ? L"List" : L"Grid", [i] {
+        listView = i;
+        put(L"listView", i ? L"1" : L"0");
+        offset = 0;
+      }, listView == bool(i));
+    label(584, 233, 110, vector<W>{L"Small", L"Medium", L"Large"}[tileSize], 15, ink, true, true);
+    box(713, 241, 116, 4, dim, 2);
+    for (int i = 0; i < 3; i++)
+      box(708 + i * 58, 238, 10, 10, dim, 5);
+    box(704 + 58 * tileSize, 234, 18, 18, accent, 9);
+    hits.push_back({{572, 159, 862, 279}, [] {}});
+    hits.push_back({{0, 0, 1080, 686}, [] { viewOpen = false; }});
+  }
+  btn(730, 535, 151, L"Preview ping", [] {
+    for (auto &t : clips)
+      if (t.code == previewCode) {
+        senderName = wide(username);
+        soundTitle = wide(t.label);
+        pingText = field(4);
+        incomingGif = selectedGif;
+        play(t.code, senderName + L" / " + soundTitle + L"  " + pingText);
+        return;
+      }
+    status = "Play a sound to select it";
+  });
+  btn(891, 535, 146, selectedGif.empty() ? L"GIF library" : L"Change GIF", showGallery, !selectedGif.empty());
+  label(274, 546, 182, L"Ping message", 16, dim, true);
+}
+void draw() {
+  hits.clear();
+  box(-20, -20, 1080 + 40, 686 + 40, bg);
+  if (prompter())
+    scanlines();
+  if (floating) {
+    floatView();
     return;
   }
-  box(-16, -15, 251, 730, side);
+  if (uploadDialog()) {
+    uploadView();
+    return;
+  }
+  if (page == 4) {
+    joinView();
+    return;
+  }
+  box(-16, -15, 251, 686 + 32, side);
   logo(24, 26);
-  label(69, 30, 161, L"Chirp Circle", 23, ink);
-  label(25, 104, 175, L"MENU", 13, dim, true);
-  for (int i = 0; i < 3; i++)
-    btn(
-        18, 132 + i * 49, 198, vector<W>{L"Sound library", L"My Circle", L"Settings"}[i],
-        [i] { navigate(i); }, page == i || (i == 2 && page == 5));
-  label(25, 314, 185, L"ONLINE NOW", 13, dim, true);
+  label(71, 24, 158, L"Chirp", 30, ink);
+  const vector<W> titles = {L"Sound library", L"My Circle",    L"Settings",
+                            L"Rename sound",  L"Join",         L"Sound packs",
+                            L"Ping history",  L"What’s new",   L"Favorites   /   Sound combos",
+                            L"Name your collection", L"Privacy & network"};
+  int navY = 89;
+  for (int i : {0, 5, 1, 6, 7, 2}) {
+    btn(18, navY, 198, titles[i], [i] {
+      if (i == 0) {
+        activePack = -1;
+        offset = 0;
+      }
+      navigate(i);
+    }, page == i || (i == 0 && page == 8) || (i == 2 && page == 10));
+    navY += 44;
+  }
+  label(25, 366, 185, L"ONLINE NOW", 13, dim, true);
   int online = 0;
   for (auto &p : people)
-    if (p.state == 'O' && online < 4) {
-      int y = 352 + online++ * 36;
+    if (p.state == 'O' && online < 3) {
+      int y = 395 + online++ * 36;
       char pr = peers[p.code].presence;
       box(26, y + 5, 9, 9, statusColor(pr));
-      label(46, y, 164, wide(p.label), 16);
+      label(46, y, 121, wide(p.label), 16);
+      pingSwitch(170, y - 6, p.code);
     }
   if (!online) {
-    label(25, 350, 188, L"No friends online", 16, dim);
-    label(25, 377, 193, L"See My Circle", 15, dim);
+    label(25, 401, 188, L"No friends online", 16, dim);
+    label(25, 430, 193, hostMode ? L"Share your invite" : L"See My Circle", 15, dim);
   }
   box(16, 510, 202, 150, panel, 15);
   label(30, 527, 96, wide(username), 18, ink, true);
-  btn(128, 519, 84, presenceName(myPresence) + L" \u25be", [] {
+  btn(128, 519, 84, presenceName(myPresence) + L" ▾", [] {
     int n = popup({L"Online", L"Away", L"Busy", L"Invisible (appear offline)"});
     if (n) {
       setPresence("OABI"[n - 1]);
@@ -333,352 +676,48 @@ void draw() {
     }
   });
   label(30, 560, 175, hostMode ? L"CIRCLE HOST" : L"CIRCLE MEMBER", 12, dim, true);
-  label(30, 579, 182, ready ? L"Online" : L"Reconnecting", 17, mint, true);
-  btn(29, 609, 175, hostMode ? L"Manage Circle" : L"My Circle", [] { navigate(1); });
-  label(272, 30, 600,
-        W(prompter() ? L"> " : L"") +
-            vector<W>{L"Sound library", L"My Circle", L"Settings", L"Trim clip", L"",
-                      L"Privacy & network"}[page],
-        33);
+  label(30, 579, 182, ready ? (hostMode ? L"Hosting" : L"Connected") : L"Reconnecting", 18, mint, true);
+  if (hostMode)
+    btn(29, 609, 175, L"Copy invite", copyInvite);
+  else
+    btn(29, 609, 175, L"My Circle", [] { navigate(1); });
+  label(272, 30, page == 0 ? 227 : 595,
+        W(prompter() ? L"> " : L"") + (page == 0 && activePack >= 0 ? packs[activePack].title : titles[page]),
+        page == 0 ? 29 : 31);
+  if (page != 3 && page != 9)
+    btn(910, 36, 130, L"Mini Chirp  ↗", toggleFloat);
   box(276, 84, 9, 9, ready ? mint : RGB(244, 179, 94));
   label(297, 78, 560, wide(status), 15, dim);
-  if (page == 0) {
-    btn(883, 36, 158, L"+   Add sound", upload, true);
-    vector<Item> shown;
-    for (auto &t : clips)
-      if (!onlyPins || pinned(t.code))
-        shown.push_back(t);
-    if (offset >= (int)shown.size())
-      offset = max(0, ((int)shown.size() - 1) / 6 * 6);
-    btn(
-        273, 116, 145, L"Favorites",
-        [] {
-          onlyPins = true;
-          offset = 0;
-        },
-        onlyPins);
-    btn(
-        428, 116, 149, L"All sounds  " + to_wstring(clips.size()),
-        [] {
-          onlyPins = false;
-          offset = 0;
-        },
-        !onlyPins);
-    if (shown.empty()) {
-      label(273, 273, 768, L"Favorite some sounds", 25, ink, true, true);
-      label(273, 314, 768, L"Choose All sounds, hover over a sound, then click Pin.", 17, dim, false,
-            true);
-    }
-    if (shown.size() > 6) {
-      btn(879, 116, 76, L"Back", [] { offset = max(0, offset - 6); });
-      btn(965, 116, 76, L"Next", [n = shown.size()] {
-        if (offset + 6 < (int)n)
-          offset += 6;
-      });
-    }
-    for (int i = 0; i < 6 && offset + i < (int)shown.size(); i++) {
-      auto t = shown[offset + i];
-      int x = 273 + i % 3 * 262, y = 165 + i / 3 * 180;
-      box(x, y, 244, 164, panel, 15);
-      art(x + 8, y + 8, 228, 67, offset + i);
-      if (hoverSound(cursor) == i)
-        btn(
-            x + 178, y + 10, 55, pinned(t.code) ? L"Unpin" : L"Pin", [t] { pinItem(t.code); },
-            pinned(t.code));
-      label(x + 14, y + 80, 215, wide(t.label), 18, ink, true);
-      if (!t.by.empty())
-        label(x + 14, y + 99, 215, L"by " + wide(t.by), 12, dim);
-      hits.push_back({{x, y, x + 244, y + 108}, [t] { play(t.code); }});
-      btn(x + 11, y + 113, 104, L"Play", [t] { play(t.code); });
-      btn(x + 126, y + 113, 106, L"Send", [t] { ping(t.code); }, true);
-    }
-    btn(730, 535, 151, L"Preview ping", [] {
-      for (auto &t : clips)
-        if (t.code == previewCode) {
-          senderName = wide(username);
-          soundTitle = wide(t.label);
-          pingText = field(4);
-          incomingGif = selectedGif;
-          play(t.code, senderName + L" / " + soundTitle + L"  " + pingText);
-          return;
-        }
-      status = "Play a sound to select it";
-    });
-    btn(891, 535, 146, selectedGif.empty() ? L"GIF library" : L"Change GIF", showGallery,
-        !selectedGif.empty());
-    label(274, 546, 182, L"Ping message", 16, dim, true);
-  } else if (page == 1) {
-    if (hostMode) {
-      label(274, 117, 330, L"Host address", 14, dim, true);
-      btn(567, 143, 158, L"Copy invite", copyInvite, true);
-      btn(735, 143, 146, L"New invite", [] { rotateInvite(); });
-      btn(
-          892, 143, 148, uploads ? L"Uploads: On" : L"Uploads: Off",
-          [] {
-            lock_guard<mutex> guard(memberLock);
-            uploads = !uploads;
-            put(L"uploads", uploads ? L"1" : L"0");
-          },
-          uploads);
-    } else
-      label(274, 149, 754, L"Choose who receives your pings and adjust their volume.", 17, dim);
-    if (people.empty()) {
-      art(275, 231, 762, 132, 1);
-      label(275, 395, 768, hostMode ? L"Invite your first friend" : L"Waiting for your Circle", 25);
-      label(275, 439, 760,
-            hostMode ? L"Copy your invite above. Keep Chirp Circle running to host."
-                     : L"Reconnect automatically when your host comes online.",
-            17, dim);
-    }
-    for (int j = 0; j < 5 && first + j < (int)people.size(); j++) {
-      auto p = people[first + j];
-      int y = 208 + 60 * j;
-      label(274, y + 7, 195, wide(p.label), 18, ink, true);
-      char pr = peers[p.code].presence;
-      label(469, y + 8, 105,
-            p.state == 'O'   ? presenceName(pr)
-            : p.state == 'R' ? L"Request"
-            : p.state == 'P' ? L"Pending"
-                             : L"Offline",
-            16,
-            p.state != 'O' ? dim : statusColor(pr));
-
-      if (p.state == 'O' || p.state == 'F') {
-        btn(
-            577, y, 95, excluded.count(p.code) ? L"Select" : L"Selected",
-            [p] {
-              if (!excluded.erase(p.code))
-                excluded.insert(p.code);
-            },
-            !excluded.count(p.code));
-        for (int step : {-10, 10})
-          btn(step < 0 ? 680 : 775, y, 34, step < 0 ? L"-" : L"+", [p, step] {
-            put(wide("gain" + p.code), to_wstring(clamp(gain(p.code) + step, 0, 100)));
-          });
-        label(715, y + 10, 59, to_wstring(gain(p.code)) + L"%", 15, mint, true, true);
-        btn(818, y, 96, muted.count(p.code) ? L"Unmute" : L"Mute", [p] {
-          if (!muted.erase(p.code))
-            muted.insert(p.code);
-          put(wide("mute" + p.code), muted.count(p.code) ? L"1" : L"0");
-        });
-      }
-      if (hostMode)
-        btn(924, y, 110, L"Remove", [id = peers[p.code].pub] { rotateInvite(id); });
-    }
-    btn(274, 524, 156, hostMode ? L"End Circle" : L"Leave Circle", leaveCircle);
-    if (hostMode)
-      btn(442, 524, 167, L"Open folder",
-          [] { ShellExecuteW(app, L"open", root.c_str(), nullptr, nullptr, SW_SHOW); });
-    btn(621, 524, 156, L"Sync now", [] {
-      revision.clear();
-      syncboard();
-    });
-    if (people.size() > 5) {
-      btn(840, 524, 90, L"Back", [] { first = max(0, first - 5); });
-      btn(940, 524, 90, L"Next", [] {
-        if (first + 5 < (int)people.size())
-          first += 5;
-      });
-    }
-  } else if (page == 2) {
-    box(270, 119, 770, 112, panel, 14);
-    label(285, 133, 350, L"Display name", 16, dim, true);
-    btn(
-        754, 160, 253, L"Save profile",
-        [] {
-          auto s = safe(field(0)).substr(0, 24);
-          if (!s.empty()) {
-            username = s;
-            put(L"name", wide(s));
-            status = "Profile saved";
-          }
-        },
-        true);
-    label(273, 248, 240, L"Appearance", 20, ink, true);
-    // Theme picker. Master Prompter has its own icon, drawn in its own colors.
-    btn(520, 240, 200, L"Classic", [] {
-      themeIndex = 0;
-      put(L"theme", L"0");
-      applyTheme();
-      applyFonts();
-      closeCards();
-    }, !prompter());
-    {
-      RECT r{732, 236, 1036, 282};
-      bool on = prompter(), hover = PtInRect(&r, cursor);
-      auto keep = make_tuple(bg, accent, mint, themeIndex);
-      themeIndex = 1;
-      bg = light ? RGB(243, 239, 226) : RGB(5, 8, 10);
-      accent = light ? RGB(163, 42, 28) : RGB(57, 255, 156);
-      mint = light ? RGB(150, 82, 0) : RGB(255, 190, 60);
-      box(732, 236, 304, 46, on || hover ? accent : mix(bg, accent, 3));
-      box(734, 238, 300, 42, bg);
-      prompterIcon(742, 241, 36);
-      label(788, 248, 240, L"Master Prompter", 17, accent, true);
-      tie(bg, accent, mint, themeIndex) = keep;
-      hits.push_back({r, [] {
-                        themeIndex = 1;
-                        put(L"theme", L"1");
-                        applyTheme();
-                        applyFonts();
-                        closeCards();
-                      }});
-    }
-    btn(273, 285, 169, light ? L"Light mode" : L"Dark mode", [] {
-      light = !light;
-      put(L"light", light ? L"1" : L"0");
-      applyTheme();
-      closeCards();
-      InvalidateRect(fields[0], nullptr, TRUE);
-    });
-    for (int i = 0; i < 4; i++)
-      btn(
-          454 + i * 148, 285, 138, vector<W>{prompter() ? L"Phosphor" : L"Honey", prompter() ? L"Amber" : L"Mint", L"Iris", L"Rose"}[i],
-          [i] {
-            paletteIndex = i;
-            put(L"accent", to_wstring(i));
-            applyTheme();
-            closeCards();
-          },
-          i == paletteIndex);
-    btn(273, 352, 212, L"Sync Soundboard", [] {
-      status = "Syncing...";
-      revision.clear();
-      syncboard();
-    });
-    btn(504, 352, 225, L"Check for updates", [] {
-      // No default publisher or remote executable source in the standalone beta.
-      constexpr auto releases = L"";
-      if (*releases)
-        ShellExecuteW(app, L"open", releases, nullptr, nullptr, SW_SHOW);
-      else
-        MessageBoxW(app,
-                    L"Chirp Circle 0.2.0 Beta. This build has no release feed. Install updates "
-                    L"manually from your trusted publisher.",
-                    L"Updates", MB_OK);
-    });
-    label(273, 425, 220, L"Notifications", 20, ink, true);
-    btn(504, 421, 245, L"Privacy & network", [] { navigate(5); });
-    btn(
-        765, 352, 271, autoQuiet ? L"Fullscreen DND: On" : L"Fullscreen DND: Off",
-        [] {
-          autoQuiet = !autoQuiet;
-          put(L"fullscreen", autoQuiet ? L"1" : L"0");
-        },
-        autoQuiet);
-    btn(
-        765, 421, 271, animateCards ? L"Animations: On" : L"Animations: Off",
-        [] {
-          animateCards = !animateCards;
-          put(L"motion", animateCards ? L"1" : L"0");
-        },
-        animateCards);
-    btn(
-        765, 483, 271,
-        useNative ? L"Style: Windows"
-        : compact ? L"Style: Compact"
-                  : L"Style: Chirp",
-        [] {
-          if (useNative) {
-            useNative = false;
-            compact = false;
-          } else if (compact) {
-            compact = false;
-            useNative = true;
-          } else
-            compact = true;
-          put(L"compact", compact ? L"1" : L"0");
-          put(L"systemAlerts", useNative ? L"1" : L"0");
-          closeCards();
-        },
-        true);
-    btn(273, 483, 210, L"Send test alert", [] { showTip(false); });
-    btn(504, 483, 245, L"Windows notifications",
-        [] { ShellExecuteW(app, L"open", L"ms-settings:notifications", nullptr, nullptr, SW_SHOW); });
-    label(274, 544, 750,
-          L"Do not disturb turns off every Chirp notification. Fullscreen DND only during games.", 15,
-          dim);
-  } else if (page == 5) {
-    // Plain-language summary of everything Chirp does on the network. Keep it true to the code:
-    // the app only talks to the Circle host from the invite (TCP 49317) and to Circle members (UDP).
-    label(274, 112, 760, L"What Chirp sends, where it goes, and what stays with you.", 17, dim);
-    struct Point {
-      W title, text;
-    };
-    vector<Point> points = {
-        {L"No accounts. No company servers.",
-         L"Nothing goes to the makers of Chirp. No sign-in, tracking, ads or analytics."},
-        {hostMode ? L"Your PC is the Circle" : L"Your Circle lives on a friend's PC",
-         hostMode ? L"Friends connect to this PC on port 49317. Shared sounds stay in your folder."
-                  : L"Chirp only connects to the host in your invite, on port 49317."},
-        {L"Only people with the invite get in",
-         L"The host can make a new invite or remove someone at any time."},
-        {L"Everything is encrypted",
-         L"Pings and library syncs are locked between your PC and your friends' PCs."},
-        {L"What your Circle can see",
-         L"Your name, a random ID made on this PC, your status and your address for pings."},
-        {L"Your data stays on this PC",
-         L"Profile and downloads stay in AppData\\Local\\ChirpCircle, even after uninstalling."}};
-    for (size_t i = 0; i < points.size(); i++) {
-      int x = 270 + int(i % 2) * 388, y = 148 + int(i / 2) * 128;
-      box(x, y, 378, 116, panel, 14);
-      lockIcon(x + 16, y + 18, i == 0 ? accent : mint);
-      label(x + 58, y + 18, 306, points[i].title, 16, ink, true);
-      HFONT f = CreateFontW(prompter() ? -14 : -15, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
-                            CLEARTYPE_QUALITY, 0, uiFace());
-      auto old = SelectObject(dc, f);
-      SetTextColor(dc, dim);
-      RECT r{x + 58, y + 46, x + 364, y + 108};
-      DrawTextW(dc, points[i].text.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
-      SelectObject(dc, old);
-      DeleteObject(f);
-    }
-    label(274, 540, 560, L"If a network blocks direct pings, Chirp does not reroute them.", 14, dim);
-    label(274, 562, 560, L"Shared sounds go to the host. Removed members keep copies they downloaded.", 14,
-          dim);
-    btn(890, 545, 146, L"Back", [] { navigate(2); });
+  if (page == 0)
+    libraryView();
+  else if (page == 1)
+    circleView();
+  else if (page == 2)
+    settingsView();
+  else if (page == 5)
+    packView();
+  else if (page == 6)
+    historyView();
+  else if (page == 7)
+    newsView();
+  else if (page == 8)
+    comboView();
+  else if (page == 10)
+    privacyView();
+  else if (page == 9) {
+    box(272, 113, 768, 260, side, 16);
+    label(295, 128, 660, naming == NewCombo || naming == EditCombo ? L"Combo name" : L"Pack name", 16, dim, true);
+    if (naming == NewCombo && lookup(pendingClip))
+      label(295, 216, 690,
+            wide(lookup(pendingClip)->label) + (selectedGif.empty() ? W() : L"   + GIF") + L"    " + field(4), 16,
+            ink);
+    btn(295, 275, 156, L"Save", saveEntry, true);
+    btn(465, 275, 112, L"Cancel", [] { navigate(returnPage); });
   } else {
-    label(275, 144, 755, filesystem::path(source).filename().wstring(), 22);
-    label(275, 207, 270, L"Start in seconds", 16, dim);
-    label(647, 207, 350, L"Length in seconds (up to 10)", 16, dim);
-    btn(275, 317, 210, L"Preview selection", [] {
-      if (trimming)
-        return;
-      S r = trimRoute();
-      if (r.empty()) {
-        status = "Check start and length (up to 10 s)";
-        return;
-      }
-      selection.clear();
-      trimming = true;
-      status = "Preparing preview...";
-      job(r, readfile(source));
-    });
-    btn(
-        505, 317, 195, L"Share selection",
-        [] {
-          if (trimming || selection.empty() || previewRoute != trimRoute()) {
-            status = "Preview this selection first";
-            return;
-          }
-          job("upload/" + safe(filesystem::path(source).stem().wstring()).substr(0, 28),
-              move(selection));
-          navigate(0);
-          status = "Sharing...";
-          onlyPins = false;
-          offset = 0;
-        },
-        true);
-    btn(722, 317, 112, L"Cancel", [] {
-      navigate(0);
-      stop();
-    });
-    label(275, 411, 768,
-          L"Preview stays on this device. Only your selection is shared with the Circle.", 16, dim);
-    if (!selection.empty())
-      label(275, 465, 700,
-            L"Preview length   " + to_wstring((selection.size() - 44) / 88200.) + L" seconds", 18,
-            mint);
+    box(272, 113, 768, 172, side, 16);
+    label(295, 128, 455, L"Sound name   /   28 characters", 16, dim, true);
+    btn(295, 220, 156, L"Save name", submitSound, true);
+    btn(465, 220, 112, L"Cancel", [] { navigate(0); });
   }
   box(260, 597, 795, 66, side, 15);
   label(277, 619, 126, L"Volume " + to_wstring(volume) + L"%", 16, ink, true);
@@ -687,14 +726,11 @@ void draw() {
       volume = clamp(volume + i * 10, 0, 100);
       put(L"volume", to_wstring(volume));
     });
-  btn(
-      545, 611, 223, quiet ? L"Do not disturb: On" : L"Do not disturb: Off",
-      [] {
-        quiet = !quiet;
-        put(L"quiet", quiet ? L"1" : L"0");
-        if (quiet)
-          stop();
-      },
-      quiet);
+  btn(545, 611, 223, quiet ? L"Do not disturb: On" : L"Do not disturb: Off", [] {
+    quiet = !quiet;
+    put(L"quiet", quiet ? L"1" : L"0");
+    if (quiet)
+      stop();
+  }, quiet);
   btn(824, 611, 211, L"Stop    Ctrl + Alt + S", stop, true);
 }

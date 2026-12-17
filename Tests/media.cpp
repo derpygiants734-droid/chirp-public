@@ -63,5 +63,30 @@ int main(int argc, char **argv) {
   if (call("catalog").data.find(image.data) == S::npos || call("gif/" + image.data).data != gif)
     return 10;
   puts("Shared upload, refresh and content hashes passed");
+  // 0.2.1: Add sound decodes on this PC; publish carries an edit code and optional artwork.
+  S source = read(L"tone.mp3");
+  auto wave = call("waveform", source), range = call("listen/audio/0/11", source);
+  if (wave.data.size() != 1028 || range.data.size() != 44 + 11 * 88200)
+    return 11;
+  puts("Local waveform and 60-second range passed");
+  S art(320 * 160 * 3, 'x'), editCode(64, 'a'), other(64, 'b'), piece = makeClip(source, 2, 3);
+  auto shared = call("publish/art/", editCode + "\nMy Tone\n" + art + piece);
+  if (!isHex(shared.data, 64))
+    return puts(shared.error.c_str()), 12;
+  Sleep(1500);
+  S list = call("sync/", registration()).data;
+  if (list.find("S " + shared.data + " My Tone\n") == S::npos || list.find("N " + shared.data) == S::npos ||
+      list.find("B " + shared.data + " Finch") == S::npos || list.find("T " + shared.data + " " + sha256(art)) == S::npos)
+    return 13;
+  if (call("thumbnail/" + shared.data).data != art)
+    return 14;
+  if (call("rename/" + shared.data, other + "\nStolen\n").error.empty())
+    return 15;
+  if (!call("rename/" + shared.data, editCode + "\nRenamed Tone\n").error.empty())
+    return 16;
+  Sleep(1500);
+  if (call("sync/", registration()).data.find("S " + shared.data + " Renamed Tone\n") == S::npos)
+    return 17;
+  puts("Publish with artwork, uploader credit, NEW, thumbnail and owner-only rename passed");
   return 0;
 }

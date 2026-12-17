@@ -1,5 +1,7 @@
-bool autoQuiet = false, compact = false, animateCards = true, light = false, onlyPins = true;
-int paletteIndex = 0, themeIndex = 0; // theme 1 = Master Prompter
+bool compact = false, animateCards = true, light = false, onlyPins = true;
+// Themes: 0 Lagoon (the original look), 1 Midnight, 2 Forest, 3 Ember, 4 Orchid, 5 Glacier,
+// 6 Master Prompter.
+int paletteIndex = 0, themeIndex = 0;
 int gain(S id) {
   return clamp(_wtoi(get(wide("gain" + id), L"100").c_str()), 0, 100);
 }
@@ -15,9 +17,12 @@ void pinItem(S id) {
   pinnedItems[id] = on;
   put(wide("pin" + id), on ? L"1" : L"0");
 }
+// Fullscreen games and presentations hide Chirp popups. Sounds still play.
 bool fullscreen() {
-  if (!autoQuiet)
-    return false;
+  QUERY_USER_NOTIFICATION_STATE state;
+  if (SUCCEEDED(SHQueryUserNotificationState(&state)) &&
+      (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_BUSY || state == QUNS_PRESENTATION_MODE))
+    return true;
   HWND fg = GetForegroundWindow();
   if (!fg || fg == GetShellWindow() || fg == GetDesktopWindow() || IsIconic(fg))
     return false;
@@ -38,10 +43,11 @@ bool fullscreen() {
   return r.left <= a.left && r.top <= a.top && r.right >= a.right && r.bottom >= a.bottom;
 }
 void loadPreferences() {
-  autoQuiet = get(L"fullscreen") == L"1";
   compact = get(L"compact") == L"1";
   animateCards = get(L"motion") != L"0";
   light = get(L"light") == L"1";
   paletteIndex = clamp(_wtoi(get(L"accent").c_str()), 0, 3);
-  themeIndex = clamp(_wtoi(get(L"theme").c_str()), 0, 1);
+  // Before the seven themes, "theme" was 0 Classic or 1 Master Prompter.
+  W look = get(L"look");
+  themeIndex = look.empty() ? (get(L"theme") == L"1" ? 6 : 0) : clamp(_wtoi(look.c_str()), 0, 6);
 }

@@ -19,7 +19,7 @@ W wide(S s) {
 S narrow(W s) {
   return S(s.begin(), s.end());
 }
-HWND app, fields[7];
+HWND app, fields[9];
 W dir, ini, toast, senderName, soundTitle, pingText;
 bool useNative;
 double nowMs() {
@@ -30,10 +30,20 @@ W source;
 S selection, previewRoute;
 bool trimming = false;
 S revision, mycode, status = "Offline  /  Local preview", server, key, username;
+#define CHIRP_VERSION_W L"0.2.1"
+// Sound artwork is shared as raw 320 x 160 pixels.
+constexpr int thumbW = 320, thumbH = 160, thumbBytes = thumbW * thumbH * 3;
+bool validThumb(size_t n) {
+  return n == size_t(thumbBytes);
+}
+S thumbnail;
 struct Item {
   S code, label;
   char state;
-  S by; // display name of the member who shared this sound, when the host knows it
+  bool recent = false;   // shared through the app and not played or sent here yet
+  shared_ptr<S> art;     // optional artwork
+  int seconds = -1;      // rounded length
+  S by;                  // display name of the member who shared this sound, when the host knows it
 };
 vector<Item> starter = {{"pop", "Bubble", 'S'},      {"bell", "Chime", 'S'},  {"laser", "Zap", 'S'},
                         {"arcade", "Level up", 'S'}, {"orbit", "Orbit", 'S'}, {"drop", "Drop", 'S'}},
@@ -80,6 +90,17 @@ S readfile(W p) {
 }
 S playing;
 #include "preferences.h"
+#include "sound.h"
+S editing;
+W soundKey(S kind, S code) {
+  return wide(kind + "-" + mycode + "-" + code);
+}
+// Marks a shared sound as heard, which clears its NEW badge.
+void usedSound(S code) {
+  if (code.size() == 64)
+    put(soundKey("used", code), L"1");
+}
+void submitSound();
 void closeCards();
 void showMovie(UINT, S, bool = false);
 unsigned playSerial = 0;
@@ -93,23 +114,17 @@ void stop() {
 }
 void notifyTray(W, W);
 void play(S code, W label = L"", S from = "") {
-
-  if (label.empty())
+  if (label.empty() && from.empty())
     previewCode = code;
   stopAudio();
   ++playSerial;
   playing = readfile(path(code));
   if (playing.size() < 44)
     return;
-  int level = volume * (from.empty() ? 100 : gain(from)) / 100;
-  for (size_t i = 44; i + 1 < playing.size(); i += 2) {
-    short v;
-    memcpy(&v, &playing[i], 2);
-    v = v * level / 100;
-    memcpy(&playing[i], &v, 2);
-  }
-  PlaySoundA(playing.data(), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-  if (!label.empty()) {
+  scaleSound(playing, volume, from.empty() ? 100 : gain(from));
+  if (PlaySoundA(playing.data(), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT) && from.empty())
+    usedSound(code);
+  if (!label.empty() && !fullscreen()) {
     toast = label;
     if (useNative) {
       notifyTray(L"Chirp ping", label);
@@ -132,12 +147,13 @@ struct Response {
 };
 void receivePing(S, W, S, S);
 void reaction(W, S);
+void rememberPing(S, S, S, W, S);
 #include "peer.h"
-
 #include "gifs.h"
+#include "profile.h"
 struct Update {
-  vector<Item> sounds = starter, friends;
-  S versionID, error, preview, route;
+  vector<Item> sounds, friends;
+  S versionID, error, preview, route, published, editToken;
   bool connected = false;
   long long clock = 0;
 };
@@ -154,17 +170,21 @@ void syncboard() {
   thread([host = server, token = key, reg = registration(), rev = revision, route, data]() mutable {
     auto a = new Update;
     auto r = request(host, token, "sync/" + rev, reg);
-
     a->route = route;
-    if (!route.empty() && (r.error.empty() || route.rfind("preview/", 0) == 0)) {
+    // Add sound decodes on this PC, so it works while the host is away.
+    if (!route.empty() && (r.error.empty() || localRoute(route))) {
+      S editToken = route.rfind("publish/", 0) == 0 ? data.substr(0, 64) : "";
       auto result = request(host, token, route, move(data));
       a->error = result.error;
-      if (route.find("preview/") == 0)
+      if (localRoute(route))
         a->preview = move(result.data);
-      if (route.rfind("upload/", 0) == 0 && result.error.empty())
+      else if (result.error.empty() && (route.rfind("publish/", 0) == 0 || route.rfind("upload/", 0) == 0 ||
+                                        route.rfind("rename/", 0) == 0)) {
+        a->published = result.data;
+        a->editToken = editToken;
         r = request(host, token, "sync/", reg);
+      }
     }
-
     if (!r.error.empty())
       a->error = r.error;
     istringstream lines(r.data);
@@ -175,12 +195,12 @@ void syncboard() {
       if (!(row >> i.state >> i.code))
         continue;
       getline(row >> ws, i.label);
+      bool same = !a->sounds.empty() && a->sounds.back().code == i.code;
       if (i.state == 'I') {
         a->connected = true;
       } else if (i.state == 'V')
         a->versionID = i.code;
-      else if (i.state == 'C' && i.code.size() <= 12 &&
-               i.code.find_first_not_of("0123456789") == S::npos)
+      else if (i.state == 'C' && i.code.size() <= 12 && i.code.find_first_not_of("0123456789") == S::npos)
         a->clock = atoll(i.code.c_str());
       else if (i.state == 'S') {
         if (i.code.size() != 64 || i.code.find_first_not_of("abcdef0123456789") != S::npos)
@@ -197,13 +217,28 @@ void syncboard() {
             continue;
           }
         }
+        i.seconds = clipSeconds(filesystem::path(path(i.code)));
         a->sounds.push_back(i);
-      } else if (i.state == 'B' && !a->sounds.empty() && a->sounds.back().code == i.code &&
-                 !i.label.empty() && i.label.size() <= 24 && safe(wide(i.label)) == i.label)
+      } else if (i.state == 'N' && same)
+        a->sounds.back().recent = true;
+      else if (i.state == 'B' && same && !i.label.empty() && i.label.size() <= 24 && safe(wide(i.label)) == i.label)
         a->sounds.back().by = i.label;
-      else if (i.state == 'D')
+      else if (i.state == 'T' && same && i.label.size() == 64 &&
+               i.label.find_first_not_of("abcdef0123456789") == S::npos) {
+        W cache = dir + wide(i.label) + L".bgr";
+        S pixels = readfile(cache);
+        if (!validThumb(pixels.size()) || sha256(pixels) != i.label) {
+          pixels = request(host, token, "thumbnail/" + i.code).data;
+          if (!validThumb(pixels.size()) || sha256(pixels) != i.label)
+            continue;
+          ofstream f(filesystem::path(cache), ios::binary);
+          f << pixels;
+        }
+        a->sounds.back().art = make_shared<S>(move(pixels));
+      } else if (i.state == 'D')
         a->friends.push_back(i);
     }
+    a->sounds.insert(a->sounds.end(), starter.begin(), starter.end());
     PostMessageW(app, WM_APP + 1, 0, (LPARAM)a);
   }).detach();
 }
@@ -212,40 +247,51 @@ void job(S r, S d = "") {
   syncboard();
 }
 void navigate(int);
-S trimRoute() {
-  double start = 0, duration = 0;
-  wchar_t c;
-  if (swscanf(field(5).c_str(), L"%lf%c", &start, &c) != 1 ||
-      swscanf(field(6).c_str(), L"%lf%c", &duration, &c) != 1 ||
-      !(start >= 0 && start <= 86400 && duration > 0 && duration <= 10))
-    return "";
-  return "preview/audio/" + to_string(start) + "/" + to_string(duration);
-}
-void upload() {
-  if (trimming || !ready) {
+#include "uploader.h"
+// Clips uploaded before the host updated: 0.1.0 hosts only take the plain form, without artwork.
+S fallbackName, fallbackClip;
+void submitSound() {
+  W name = field(7);
+  if (name.find_first_not_of(L" ") == W::npos) {
+    status = "Enter a sound name";
+    return;
+  }
+  name = name.substr(name.find_first_not_of(L" "));
+  name.resize(name.find_last_not_of(L" ") + 1);
+  for (auto c : name)
+    if (c > 127 || (!isalnum(c) && W(L" _.-").find(c) == W::npos)) {
+      status = "Use letters A-Z, numbers, spaces, dots, dashes or underscores";
+      return;
+    }
+  if (!ready) {
     status = "Waiting for Circle connection";
     return;
   }
-  wchar_t p[1024] = {};
-  OPENFILENAMEW o{sizeof o};
-  o.hwndOwner = app;
-  o.lpstrFile = p;
-  o.nMaxFile = 1024;
-  o.lpstrFilter = L"Audio clips\0*.wav;*.mp3;*.ogg\0";
-  o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-  if (GetOpenFileNameW(&o)) {
-    filesystem::path file(p);
-    if (filesystem::file_size(file) > 64000000) {
-      status = "64 MB maximum";
-      return;
-    }
-    source = p;
-    selection.clear();
-    SetWindowTextW(fields[5], L"0");
-    SetWindowTextW(fields[6], L"10");
-    navigate(3);
+  if (!editing.empty()) {
+    job("rename/" + editing, narrow(get(soundKey("edit", editing))) + "\n" + narrow(name) + "\n");
+    stop();
+    navigate(0);
+    status = "Renaming...";
+    return;
   }
+  if (trimming || !validTrim() || selection.size() < 4454 || selection.size() > 882044 ||
+      previewRoute != trimRoute()) {
+    status = "Preview this selection first";
+    return;
+  }
+  unsigned char token[32];
+  randombytes_buf(token, 32);
+  S scaled = selection;
+  scaleSound(scaled, clipGain, 100);
+  publishing = true;
+  endAudition();
+  fallbackName = safe(name).substr(0, 28);
+  fallbackClip = scaled;
+  job(S(thumbnail.empty() ? "publish/-/" : "publish/art/"),
+      hexbytes(token, 32) + "\n" + narrow(name) + "\n" + thumbnail + scaled);
+  status = "Sharing...";
 }
+#include "update.h"
 #include "setup.h"
 #include "ui.h"
 #include "gallery.h"
@@ -291,10 +337,15 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return miniProc(h, m, w, l);
   if (gallery && h == gallery)
     return galleryProc(h, m, w, l);
+  if (m == WM_APP + 8) {
+    unique_ptr<UpdateResult> r((UpdateResult *)l);
+    updateResult(r.get());
+    return 0;
+  }
   if (m == WM_APP + 7) {
     unique_ptr<Download> a((Download *)l);
     if (generation == a->gen && a->slot < (int)movies.size()) {
-      movies[a->slot] = make_unique<Movie>(a->hash);
+      movies[a->slot] = openMovie(a->hash);
       if (a->hash == selectedGif && !miniMovie)
         updateMini();
       InvalidateRect(gallery, nullptr, FALSE);
@@ -306,8 +357,11 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     catalogResult(*result);
     return 0;
   }
-  if (m == WM_APP + 5) {
+  if (m == WM_APP + 5 || m == WM_APP + 6) {
     unique_ptr<S> hash((S *)l);
+    gifLoading.erase(*hash);
+    if (m == WM_APP + 6)
+      gifFailed.insert(*hash);
     for (auto c : stacked)
       c->loaded(*hash);
     if (*hash == selectedGif)
@@ -318,12 +372,52 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     tray();
     return 0;
   }
+  if (h == app && m == WM_TIMER && w == 21) {
+    if (!auditioning())
+      KillTimer(app, 21);
+    InvalidateRect(app, nullptr, FALSE);
+    return 0;
+  }
+  if (h == app && m == WM_LBUTTONDOWN && beginDrag(LOWORD(l), HIWORD(l)))
+    return 0;
+  if (m == WM_CAPTURECHANGED)
+    dragPart = 0;
+  if (m == WM_COMMAND && uploadDialog() && HIWORD(w) == EN_CHANGE) {
+    if ((HWND)l == fields[5] || (HWND)l == fields[6])
+      endAudition();
+    InvalidateRect(app, nullptr, FALSE);
+  }
+  if (m == WM_COMMAND && fields[8] && (HWND)l == fields[8] && HIWORD(w) == EN_CHANGE) {
+    offset = 0;
+    InvalidateRect(app, nullptr, FALSE);
+    return 0;
+  }
   if (m == WM_CTLCOLOREDIT) {
     auto d = (HDC)w;
     SetBkColor(d, panel);
     SetTextColor(d, ink);
     SetDCBrushColor(d, panel);
     return (LRESULT)GetStockObject(DC_BRUSH);
+  }
+  // The size slider in the Grid / List menu.
+  if (h == app && m == WM_LBUTTONDOWN && viewOpen && LOWORD(l) >= 706 && LOWORD(l) <= 838 && HIWORD(l) >= 224 &&
+      HIWORD(l) < 262) {
+    SetCapture(h);
+    sizeAt(LOWORD(l));
+    return 0;
+  }
+  if (h == app && GetCapture() == h) {
+    if (m == WM_MOUSEMOVE) {
+      if (dragPart)
+        dragUpload(short(LOWORD(l)));
+      else
+        sizeAt(short(LOWORD(l)));
+      return 0;
+    }
+    if (m == WM_LBUTTONUP) {
+      ReleaseCapture();
+      return 0;
+    }
   }
   if (m == WM_MOUSELEAVE && h == app) {
     cursor = {-1, -1};
@@ -383,6 +477,8 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   }
   if (m == WM_TIMER) {
     if (w == 3) {
+      if (!stacked.empty() && fullscreen())
+        closeCards();
       receive();
       return 0;
     }
@@ -415,42 +511,98 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       if (llabs(offset - clockOffset) > 2)
         clockOffset = offset;
     }
+    bool local = localRoute(a->route), shared = a->route.rfind("publish/", 0) == 0;
     if (!ready) {
       peers.clear();
       refresh();
-      status = a->error.empty() ? "Reconnecting..." : a->error;
-      if (a->route.rfind("preview/", 0) == 0)
-        trimming = false;
+      if (!local)
+        status = a->error.empty() ? "Reconnecting..." : a->error;
     } else {
       if (get(L"created") != L"yes") {
         put(L"created", L"yes");
+        put(L"releaseSeen", CHIRP_VERSION_W);
         navigate(0);
       }
-      status = a->error.empty()
-                   ? (hostMode ? "Hosting   /   Circle online" : "Connected   /   Circle online")
-                   : a->error;
+      // Keep messages the person still needs, such as Add sound guidance or "Ping sent".
+      static const set<S> passing = {"Reconnecting...", "Syncing...", "Joining and syncing...", "Renaming...",
+                                     "Indexing your Circle...", "Choose a Circle to get started", "Invite replaced",
+                                     "Offline  /  Local preview", "Waiting for Circle connection"};
+      bool settled = status.rfind("Hosting", 0) == 0 || status.rfind("Connected", 0) == 0;
+      static S lastError;
+      if (!local && !(shared && publishing) &&
+          (!a->error.empty() || passing.count(status) || settled || (!lastError.empty() && status == lastError))) {
+        status = a->error.empty() ? (hostMode ? "Hosting   /   Circle online" : "Connected   /   Circle online")
+                                  : a->error;
+        lastError = a->error;
+      }
     }
-    if (a->route.find("preview/") == 0) {
+    if (a->route == "waveform") {
+      analyzing = false;
+      if (uploadDialog())
+        status = a->error.empty() && readPeaks(a->preview) ? "Drag to select up to 10 seconds, then press Play."
+                                                           : "Could not read this audio";
+    }
+    if (a->route.rfind("preview/", 0) == 0 || a->route.rfind("listen/", 0) == 0) {
+      bool range = a->route[0] == 'l';
       trimming = false;
-      if (page == 3 && a->preview.size() > 44 && a->preview.substr(0, 4) == "RIFF" &&
-          a->preview.size() <= 882044) {
+      if (!a->error.empty() && uploadDialog())
+        status = a->error;
+      if (uploadDialog() && a->preview.size() > 44 && a->preview.substr(0, 4) == "RIFF" &&
+          a->preview.size() <= (range ? 5292044u : 882044u)) {
         selection = move(a->preview);
         previewRoute = a->route;
-        ofstream f(filesystem::path(path("preview")), ios::binary);
-        f << selection;
-        f.close();
-        play("preview");
-        DeleteFileW(path("preview").c_str());
+        if (previewRoute == (range ? rangeRoute() : trimRoute())) {
+          audition(range);
+          status = range ? "Previewing range. Play the final clip before uploading." : "Ready to upload";
+        }
       }
+    }
+    if (shared) {
+      publishing = false;
+      if (a->error == "Item unavailable" && !fallbackClip.empty()) {
+        // This host runs Chirp Circle 0.1.0: share the clip without artwork.
+        job("upload/" + fallbackName, move(fallbackClip));
+        status = "Sharing without artwork (host runs an older Chirp)";
+      } else if (a->error.empty() || !uploadDialog()) {
+        if (a->error.empty() && uploadDialog())
+          cancelUpload();
+        status = a->error.empty() ? "Shared with your Circle" : a->error;
+      } else
+        status = a->error;
+    }
+    if (a->route.rfind("upload/", 0) == 0) {
+      fallbackClip.clear();
+      if (a->error.empty() && uploadDialog())
+        cancelUpload();
     }
     if (ready) {
       discover(a->friends);
       if (!a->versionID.empty() && a->error.empty()) {
         revision = a->versionID;
-        clips = a->sounds;
+        bool added = any_of(a->sounds.begin(), a->sounds.end(), [](const Item &item) {
+          return item.recent && get(soundKey("used", item.code)).empty() &&
+                 none_of(clips.begin(), clips.end(), [&](const Item &old) { return old.code == item.code; });
+        });
+        clips = move(a->sounds);
+        if (added && activePack < 0 && page == 0) {
+          onlyPins = false;
+          offset = 0;
+        }
       }
       if (offset >= (int)clips.size())
         offset = 0;
+    }
+    if (a->error.empty() && a->published.size() == 64) {
+      if (shared) {
+        put(soundKey("edit", a->published), wide(a->editToken));
+        activePack = -1;
+        durationFilter = -1;
+        SetWindowTextW(fields[8], L"");
+        onlyPins = false;
+        offset = 0;
+      }
+      if (a->route.rfind("rename/", 0) == 0)
+        status = "Sound renamed";
     }
     InvalidateRect(h, nullptr, FALSE);
     if (!jobs.empty())
@@ -508,7 +660,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   if (W(args) != L"--smoke") {
     auto guard = CreateMutexW(nullptr, FALSE, L"Local\\ChirpCircleV1");
     if (guard && GetLastError() == ERROR_ALREADY_EXISTS) {
-      auto h = FindWindowW(L"Chirp Circle", L"Chirp Circle   /   0.2.0 Beta");
+      auto h = FindWindowW(L"Chirp Circle", L"Chirp Circle   /   0.2.1 Beta");
       if (h)
         PostMessage(h, WM_APP + 2, 0, WM_LBUTTONUP);
       return 0;
@@ -534,10 +686,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   for (auto t : starter)
     CopyFileW((filesystem::path(b).parent_path() / (wide(t.code) + L".wav")).c_str(),
               path(t.code).c_str(), FALSE);
+  for (auto &item : starter)
+    item.seconds = clipSeconds(filesystem::path(path(item.code)));
+  clips = starter;
   loadPreferences();
   loadCredits();
+  loadEdits();
+  listView = get(L"listView") == L"1";
+  tileSize = clamp(_wtoi(get(L"tileSize", L"1").c_str()), 0, 2);
   applyTheme();
   initPeer();
+  loadLibrary();
   useNative = get(L"systemAlerts") == L"1";
   volume = clamp(_wtoi(get(L"volume", L"50").c_str()), 0, 100);
   quiet = get(L"quiet") == L"1";
@@ -556,7 +715,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   RECT r{0, 0, 1080, 686};
   AdjustWindowRect(&r, style, FALSE);
   app =
-      CreateWindowW(wc.lpszClassName, L"Chirp Circle   /   0.2.0 Beta", style, CW_USEDEFAULT,
+      CreateWindowW(wc.lpszClassName, L"Chirp Circle   /   0.2.1 Beta", style, CW_USEDEFAULT,
                     CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
   RECT gr{0, 0, 728, 622};
   DWORD gs = WS_CAPTION | WS_SYSMENU;
@@ -589,17 +748,24 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   for (int i = 5; i <= 6; i++)
     fields[i] = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, i == 5 ? 210 : 590, 212,
                                 140, 30, app, nullptr, inst, nullptr);
-  MoveWindow(fields[1], 319, 337, 442, 35, TRUE);
-  MoveWindow(fields[3], 274, 145, 282, 34, TRUE);
+  MoveWindow(fields[1], 335, 352, 410, 35, TRUE);
+  MoveWindow(fields[3], 420, 145, 190, 34, TRUE);
   SetWindowTextW(fields[3], wide(localIP).c_str());
   MoveWindow(fields[4], 418, 538, 300, 35, TRUE);
-  MoveWindow(fields[5], 275, 239, 288, 35, TRUE);
-  MoveWindow(fields[6], 647, 239, 288, 35, TRUE);
+  MoveWindow(fields[5], 349, 230, 90, 32, TRUE);
+  MoveWindow(fields[6], 655, 230, 90, 32, TRUE);
+  fields[7] = CreateWindowW(L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 295, 159, 455, 35, app, nullptr, inst, nullptr);
+  SendMessageW(fields[7], EM_SETLIMITTEXT, 28, 0);
+  fields[8] = CreateWindowW(L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 505, 38, 215, 34, app, nullptr, inst, nullptr);
+  SendMessageW(fields[8], EM_SETLIMITTEXT, 36, 0);
+  SendMessageW(fields[8], 0x1501, TRUE, (LPARAM)L"Search sounds");
+  SendMessageW(fields[7], 0x1501, TRUE, (LPARAM)L"Sound name");
   applyFonts();
   for (auto f : fields)
     SendMessageW(f, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(9, 9));
   SendMessageW(fields[0], EM_SETLIMITTEXT, 24, 0);
-  navigate(!key.empty() && get(L"created") == L"yes" ? 0 : 4);
+  // After an update, open What's new once.
+  navigate(!key.empty() && get(L"created") == L"yes" ? (get(L"releaseSeen") == CHIRP_VERSION_W ? 0 : 7) : 4);
   icon.hWnd = app;
   icon.uID = 1;
   icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
@@ -619,7 +785,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
     ShowWindow(gallery, SW_SHOWNORMAL);
     UpdateWindow(gallery);
     closeGallery();
-    bool ok = readfile(path("pop")).size() > 44 && hits.size() >= 10;
+    bool ok = readfile(path("pop")).size() > 44 && hits.size() > 10;
     DestroyWindow(app);
     ExitProcess(ok ? 0 : 4);
   }
@@ -628,8 +794,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR args, int) {
   syncboard();
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    if (uploadDialog() && msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+      cancelUpload();
+      continue;
+    }
     if (page == 4 && msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {
-      SendMessage(app, WM_LBUTTONUP, 0, MAKELPARAM(creating ? 545 : 500, 431));
+      SendMessage(app, WM_LBUTTONUP, 0, MAKELPARAM(620, 423)); // Join and sync, or Start hosting
       continue;
     }
     TranslateMessage(&msg);

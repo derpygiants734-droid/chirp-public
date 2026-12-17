@@ -12,8 +12,10 @@ struct Movie {
   UINT count = 1, index = 0;
   ULONGLONG next = 0;
   vector<UINT> delays;
+  bool ok = false;
   Movie(S h) : img(gifFile(h).c_str()) {
-    count = img.GetFrameCount(&Gdiplus::FrameDimensionTime);
+    ok = img.GetLastStatus() == Gdiplus::Ok && img.GetWidth() && img.GetHeight();
+    count = max(1u, img.GetFrameCount(&Gdiplus::FrameDimensionTime));
     auto n = img.GetPropertyItemSize(PropertyTagFrameDelay);
     if (n) {
       vector<Byte> b(n);
@@ -40,6 +42,54 @@ struct Movie {
 unique_ptr<Movie> miniMovie;
 HWND mini;
 void updateMini();
+// One shared downloader for every GIF a ping card, preview or the mini selection needs.
+// Completed files are verified by SHA-256 and announced with WM_APP+5; failures with WM_APP+6.
+set<S> gifLoading, gifFailed;
+bool gifReady(const S &h) {
+  if (!validGif(h))
+    return false;
+  error_code ec;
+  auto size = filesystem::file_size(gifFile(h), ec);
+  return !ec && size > 6;
+}
+// Opens a cached GIF. A damaged cache file is removed so it can be fetched again.
+unique_ptr<Movie> openMovie(const S &h) {
+  if (!gifReady(h))
+    return nullptr;
+  auto m = make_unique<Movie>(h);
+  if (m->ok)
+    return m;
+  m.reset();
+  DeleteFileW(gifFile(h).c_str());
+  return nullptr;
+}
+void ensureGif(const S &h) {
+  if (!validGif(h) || gifReady(h) || gifLoading.count(h) || key.empty())
+    return;
+  gifLoading.insert(h);
+  gifFailed.erase(h);
+  thread([h, host = server, token = key] {
+    bool ok = false;
+    for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+      if (attempt)
+        Sleep(800);
+      auto r = request(host, token, "gif/" + h);
+      if (!r.error.empty() || sha256(r.data) != h || !gifOK(r.data))
+        continue;
+      W target = gifFile(h), tmp = target + L"." + to_wstring(GetCurrentThreadId()) + L".part";
+      {
+        ofstream f(filesystem::path(tmp), ios::binary);
+        f << r.data;
+        f.close();
+        ok = bool(f);
+      }
+      if (ok && !MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
+        ok = GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES;
+      DeleteFileW(tmp.c_str());
+    }
+    PostMessageW(app, ok ? WM_APP + 5 : WM_APP + 6, 0, (LPARAM) new S(h));
+  }).detach();
+}
 
 struct Group {
   W title;
@@ -106,9 +156,7 @@ void loadMovies() {
     movies.push_back(nullptr);
     if (!validGif(id))
       continue;
-    if (filesystem::exists(gifFile(id)))
-      movies.back() = make_unique<Movie>(id);
-    else
+    if (!(movies.back() = openMovie(id)))
       missing.push_back({i - gifPage, id});
   }
   InvalidateRect(gallery, nullptr, FALSE);
@@ -124,7 +172,7 @@ void loadMovies() {
         ofstream f(filesystem::path(tmp), ios::binary);
         f << item.data;
         f.close();
-        if (!f || !MoveFileW(tmp.c_str(), gifFile(h).c_str()))
+        if (!f || !MoveFileExW(tmp.c_str(), gifFile(h).c_str(), MOVEFILE_REPLACE_EXISTING))
           DeleteFileW(tmp.c_str());
         if (gen == generation)
           PostMessageW(app, WM_APP + 7, 0, (LPARAM) new Download{gen, slot, h});
@@ -246,22 +294,13 @@ void closeGallery() {
   InvalidateRect(app, nullptr, FALSE);
 }
 void receivePing(S code, W text, S hash, S from) {
-  incomingGif = validGif(hash) ? hash : "";
-  if (compact || useNative || incomingGif.empty() || filesystem::exists(gifFile(hash))) {
-    play(code, text, from);
+  if (fullscreen()) {
+    play(code, L"", from);
     return;
   }
-  thread([hash, host = server, token = key] {
-    auto r = request(host, token, "gif/" + hash);
-    if (sha256(r.data) == hash && gifOK(r.data)) {
-      W tmp = dir + wide(hash) + to_wstring(GetCurrentThreadId()) + L".part";
-      ofstream f(filesystem::path(tmp), ios::binary);
-      f << r.data;
-      f.close();
-      if (!f || !MoveFileW(tmp.c_str(), (dir + wide(hash) + L".gif").c_str()))
-        DeleteFileW(tmp.c_str());
-      PostMessageW(app, WM_APP + 5, 0, (LPARAM) new S(hash));
-    }
-  }).detach();
+  incomingGif = validGif(hash) ? hash : "";
+  // Cache the GIF for history replays even when the current style hides it.
+  if (!incomingGif.empty())
+    ensureGif(incomingGif);
   play(code, text, from);
 }
